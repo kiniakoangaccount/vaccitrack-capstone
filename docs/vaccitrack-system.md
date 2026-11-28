@@ -64,58 +64,66 @@ flowchart LR
 ## Data Flow Diagram - Level 0
 
 ```mermaid
+%%{init: {'theme':'neutral','themeVariables': {'fontSize':'16px','primaryTextColor':'#000','lineColor':'#000','clusterBorder':'#000'}}}%%
 flowchart LR
-  C[Client or Pet Owner]
-  S[Admin or BHW]
-  SA[Super Admin]
-  SYS[VacciTrack System]
-  SMS[Semaphore SMS]
+  classDef entity fill:#d9d9d9,stroke:#000,stroke-width:2px,color:#000;
+  classDef process fill:#fff,stroke:#000,stroke-width:2px,color:#000;
+  classDef external fill:#fff,stroke:#000,stroke-width:2px,color:#000;
+
+  C["CLIENT / PET OWNER"]:::entity
+  S["ADMIN / BHW"]:::entity
+  SA["SUPER ADMIN"]:::entity
+  SYS["VACCI TRACK SYSTEM"]:::process
+  SMS["SEMAPHORE SMS API"]:::external
 
   C -->|Registration, account, feedback| SYS
-  C -->|Own animal and appointment data| SYS
-  S -->|Animal, vaccination, appointment, report actions| SYS
-  SA -->|User, invite, verification, audit actions| SYS
-  SYS -->|Registry, reports, notifications| C
-  SYS -->|Operational dashboard and reports| S
-  SYS -->|Administrative information| SA
+  C -->|Own animal and appointment updates| SYS
+  S -->|Animal, vaccination, appointment, report updates| SYS
+  SA -->|User, invite, verification, audit updates| SYS
+
+  SYS -->|Animal records and notifications| C
+  SYS -->|Registry, planning, map, and reports| S
+  SYS -->|Administrative records| SA
   SYS -->|Vaccination reminders| SMS
-  SMS -->|Delivery result| SYS
+  SMS -->|Delivery status| SYS
 ```
 
 ## Data Flow Diagram - Level 1
 
 ```mermaid
-flowchart TD
-  USER[Users]
+%%{init: {'theme':'neutral','themeVariables': {'fontSize':'15px','primaryTextColor':'#000','lineColor':'#000','clusterBorder':'#000'}}}%%
+flowchart LR
+  classDef entity fill:#d9d9d9,stroke:#000,stroke-width:2px,color:#000;
+  classDef process fill:#fff,stroke:#000,stroke-width:2px,color:#000;
+  classDef store fill:#fff,stroke:#000,stroke-width:2px,color:#000;
 
-  subgraph Processes
-    AUTH[1.0 Authentication and authorization]
-    REG[2.0 Animal registry]
-    VAX[3.0 Vaccination monitoring]
-    MAP[4.0 Map and geospatial coverage]
-    APPT[5.0 Appointment management]
-    REPORT[6.0 Reports and exports]
-    ENGAGE[7.0 Feedback and notifications]
-  end
+  USER["USERS<br/>Client, Admin, BHW, Super Admin"]:::entity
 
-  subgraph Stores
-    PROFILES[(Profiles)]
-    ANIMALS[(Animals)]
-    HISTORY[(Vaccination history)]
-    PUROKS[(Puroks)]
-    APPTS[(Vaccination appointments)]
-    ALERTS[(Vaccination alerts and notifications)]
-    FEEDBACK[(Feedback)]
-    AUDIT[(Audit log)]
-  end
+  AUTH["1.0<br/>Account and<br/>Role Authentication"]:::process
+  REG["2.0<br/>Animal Registry<br/>and Profile Management"]:::process
+  VAX["3.0<br/>Vaccination Status<br/>and Monitoring"]:::process
+  MAP["4.0<br/>Geospatial Coverage<br/>and Map Search"]:::process
+  APPT["5.0<br/>Appointment<br/>Management"]:::process
+  REPORT["6.0<br/>Reports and<br/>CSV Export"]:::process
+  ENGAGE["7.0<br/>Feedback, SMS, and<br/>In-app Notifications"]:::process
+
+  PROFILES[("D1 Profiles")]:::store
+  ANIMALS[("D2 Animals")]:::store
+  HISTORY[("D3 Vaccination History")]:::store
+  PUROKS[("D4 Puroks")]:::store
+  APPTS[("D5 Vaccination Appointments")]:::store
+  ALERTS[("D6 Alerts and Notifications")]:::store
+  FEEDBACK[("D7 Feedback")]:::store
+  AUDIT[("D8 Audit Log")]:::store
 
   USER --> AUTH
-  AUTH --> PROFILES
-
+  AUTH <-->|Account and role records| PROFILES
   USER --> REG
+  USER --> APPT
+  USER --> ENGAGE
+
   REG --> ANIMALS
   PUROKS --> REG
-
   ANIMALS --> VAX
   VAX --> HISTORY
   VAX --> ALERTS
@@ -123,15 +131,13 @@ flowchart TD
   PUROKS --> MAP
   ANIMALS --> MAP
 
-  USER --> APPT
-  APPT --> APPTS
   ANIMALS --> APPT
+  APPT --> APPTS
   APPTS --> AUDIT
 
   ANIMALS --> REPORT
   HISTORY --> REPORT
 
-  USER --> ENGAGE
   ENGAGE --> FEEDBACK
   ENGAGE --> ALERTS
   ENGAGE --> AUDIT
