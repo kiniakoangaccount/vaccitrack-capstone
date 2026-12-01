@@ -19,9 +19,8 @@ interface Profile {
 }
 
 const ROLE_LABELS: Record<string, string> = {
-  client: "Civilian / pet owner",
-  bhw: "Barangay Health Worker",
-  admin: "Administrator application",
+  client: "Pet owner",
+  staff: "Staff account",
   viewer: "Viewer",
 };
 
@@ -54,7 +53,7 @@ export default function PendingPanel({ profiles }: { profiles: Profile[] }) {
       <div className="admin-empty-state">
         <CheckCircle2 size={28} />
         <strong>All clear</strong>
-        <p>No accounts are currently pending verification.</p>
+        <p>No accounts are currently pending LGU review.</p>
       </div>
     );
   }

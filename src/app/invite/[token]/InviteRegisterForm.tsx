@@ -3,10 +3,10 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { PawPrint, CheckCircle2, Eye, EyeOff } from "lucide-react";
-import ProfilePhotoInput from "../../ProfilePhotoInput";
-import { registerViaInvite } from "../../invite-register-action";
+import ProfilePhotoInput from "@/app/_components/workspace/ProfilePhotoInput";
+import { registerViaInvite } from "@/app/_features/auth/invite-register-action";
 
-export default function InviteRegisterForm({ token, role, roleLabel }: { token: string; role: string; roleLabel: string }) {
+export default function InviteRegisterForm({ token, roleLabel }: { token: string; roleLabel: string }) {
   const [form, setForm] = useState({ username: "", fullName: "", contact: "", password: "" });
   const [profilePhoto, setProfilePhoto] = useState<File | null>(null);
   const [error, setError] = useState("");
@@ -54,9 +54,7 @@ export default function InviteRegisterForm({ token, role, roleLabel }: { token: 
             <CheckCircle2 size={30} />
             <h1>Registration submitted</h1>
             <p>
-              {role === "admin"
-                ? "Your administrator application is pending final approval from the super-admin."
-                : "Your account is active — you can sign in now."}
+              Your Staff account is pending approval from the LGU before you can sign in.
             </p>
             <Link className="primary-button" href="/">Back to VacciTrack</Link>
           </div>

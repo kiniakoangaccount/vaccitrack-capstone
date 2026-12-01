@@ -4,15 +4,16 @@ import { useState, useTransition } from "react";
 import { UserPlus, Copy, Trash2, Loader2 } from "lucide-react";
 import { createStaffInvite, revokeStaffInvite, type StaffInvite } from "./crud-actions";
 import AdminConfirmDialog from "./AdminConfirmDialog";
+import { copyTextToClipboard } from "./clipboard";
 
 const ROLE_LABELS: Record<string, string> = {
-  bhw: "Barangay Health Worker",
-  admin: "Administrator",
+  staff: "Staff",
 };
 
 export default function InvitesPanel({ invites }: { invites: StaffInvite[] }) {
-  const [role, setRole] = useState<"bhw" | "admin">("bhw");
+  const [role, setRole] = useState<"staff">("staff");
   const [generatedLink, setGeneratedLink] = useState("");
+  const [copyStatus, setCopyStatus] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [isPending, startTransition] = useTransition();
   const [confirmGenerate, setConfirmGenerate] = useState(false);
@@ -21,6 +22,7 @@ export default function InvitesPanel({ invites }: { invites: StaffInvite[] }) {
   function generate() {
     setErrorMsg("");
     setGeneratedLink("");
+    setCopyStatus("");
     startTransition(async () => {
       const { token, error } = await createStaffInvite(role);
       if (error || !token) { setErrorMsg(error ?? "Could not create the invite link."); return; }
@@ -34,15 +36,23 @@ export default function InvitesPanel({ invites }: { invites: StaffInvite[] }) {
     });
   }
 
+  async function copyInviteLink() {
+    try {
+      await copyTextToClipboard(generatedLink);
+      setCopyStatus("Invite link copied.");
+    } catch {
+      setCopyStatus("Could not copy the invite link. Select and copy it manually.");
+    }
+  }
+
   return (
     <>
       <div className="admin-info-card" style={{ marginBottom: 20 }}>
         <div className="admin-info-head"><UserPlus size={16} /><span>Generate an invite link</span></div>
-        <p className="admin-muted">BHW invites activate the account immediately once someone registers through the link. Administrator invites still land in Pending verification for your final approval.</p>
+        <p className="admin-muted">Every Staff account created through an invite remains pending until approved by the LGU account.</p>
         <div className="admin-row-actions" style={{ marginTop: 10, gap: 10 }}>
           <select className="admin-form-select" value={role} onChange={(e) => setRole(e.target.value as typeof role)}>
-            <option value="bhw">Barangay Health Worker</option>
-            <option value="admin">Administrator</option>
+            <option value="staff">Staff</option>
           </select>
           <button className="admin-btn-primary" onClick={() => setConfirmGenerate(true)} disabled={isPending}>
             {isPending ? <Loader2 size={14} className="admin-spin" /> : <UserPlus size={14} />}
@@ -50,10 +60,13 @@ export default function InvitesPanel({ invites }: { invites: StaffInvite[] }) {
           </button>
         </div>
         {generatedLink && (
-          <div className="admin-generated-password" style={{ marginTop: 12 }}>
-            <code>{generatedLink}</code>
-            <button type="button" className="admin-action-btn" title="Copy" onClick={() => navigator.clipboard?.writeText(generatedLink)}><Copy size={13} /></button>
-          </div>
+          <>
+            <div className="admin-generated-password" style={{ marginTop: 12 }}>
+              <code>{generatedLink}</code>
+              <button type="button" className="admin-action-btn" title="Copy invite link" aria-label="Copy invite link" onClick={() => void copyInviteLink()}><Copy size={13} /></button>
+            </div>
+            {copyStatus && <p className="admin-muted" role="status" aria-live="polite">{copyStatus}</p>}
+          </>
         )}
         {errorMsg && <p className="admin-form-error">{errorMsg}</p>}
       </div>

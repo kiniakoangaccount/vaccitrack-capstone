@@ -1,10 +1,23 @@
-﻿-- VacciTrack Supabase setup
--- Safe to run repeatedly. Existing records are preserved.
+-- VacciTrack Supabase setup
+-- Safe to run repeatedly. Most existing data is retained; cleanup is documented below.
 
 do $$
 begin
-  create type public.user_role as enum ('admin', 'bhw', 'client', 'viewer');
+  create type public.user_role as enum ('staff', 'client', 'viewer');
 exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  if exists (
+    select 1 from pg_enum
+    where enumtypid = 'public.user_role'::regtype and enumlabel = 'bhw'
+  ) and not exists (
+    select 1 from pg_enum
+    where enumtypid = 'public.user_role'::regtype and enumlabel = 'staff'
+  ) then
+    alter type public.user_role rename value 'bhw' to 'staff';
+  end if;
 end $$;
 
 do $$
@@ -44,6 +57,7 @@ alter table public.profiles add column if not exists id_document_reference text;
 alter table public.profiles add column if not exists status public.account_status not null default 'active';
 alter table public.profiles add column if not exists preferred_language text not null default 'en';
 alter table public.profiles add column if not exists notify_sms boolean not null default true;
+-- Remove the retired email preference field; its stored values are intentionally discarded.
 alter table public.profiles drop column if exists notify_email;
 update public.profiles
 set preferred_language = coalesce(preferred_language, 'en'),
@@ -60,17 +74,38 @@ alter table public.profiles drop constraint if exists profiles_preferred_languag
 alter table public.profiles add constraint profiles_preferred_language_check
   check (preferred_language in ('en', 'tl', 'hil'));
 
--- The veterinarian role has been retired; reassign any existing accounts to bhw.
-update public.profiles set role = 'bhw' where role::text = 'veterinarian';
+alter table public.profiles drop constraint if exists profiles_role_check;
+update public.profiles set role = 'staff' where role::text in ('admin', 'bhw', 'veterinarian');
+alter table public.profiles add constraint profiles_role_check
+  check (role::text in ('staff', 'client', 'viewer'));
 
-create or replace function public.is_admin()
+create or replace function public.is_staff()
 returns boolean
 language sql
 stable
 security definer set search_path = public
 as $$
-  select exists (select 1 from public.profiles where id = auth.uid() and role = 'admin');
+  select exists (select 1 from public.profiles where id = auth.uid() and role = 'staff');
 $$;
+
+create or replace function public.prevent_self_profile_privilege_change()
+returns trigger
+language plpgsql
+as $$
+begin
+  if auth.uid() = old.id
+    and (new.role is distinct from old.role or new.status is distinct from old.status) then
+    raise exception 'Profile role and status cannot be changed by the account owner.'
+      using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists profiles_prevent_self_privilege_change on public.profiles;
+create trigger profiles_prevent_self_privilege_change
+before update of role, status on public.profiles
+for each row execute function public.prevent_self_profile_privilege_change();
 
 do $$
 begin
@@ -235,7 +270,7 @@ create table if not exists public.vaccination_history (
   created_at timestamptz not null default now()
 );
 
--- Vaccination visits scheduled by staff and assigned to a specific BHW/admin,
+-- Vaccination visits scheduled by Staff and assigned to another Staff member,
 -- distinct from the Planning tab's derived overdue/due-soon lists: a row
 -- here is a concrete, tracked task rather than just a status filter.
 create table if not exists public.appointments (
@@ -578,12 +613,13 @@ language plpgsql
 security definer set search_path = public
 as $$
 declare
+  v_animal_id bigint;
   v_owner uuid;
   v_name text;
   v_due date;
 begin
-  for v_owner, v_name, v_due in
-    select user_id, name, next_due_date
+  for v_animal_id, v_owner, v_name, v_due in
+    select id, user_id, name, next_due_date
     from public.animals
     where next_due_date is not null
       and next_due_date < current_date
@@ -592,10 +628,10 @@ begin
     insert into public.notifications (user_id, title, message, type, dedupe_key)
     values (
       v_owner,
-      'Vaccination overdue',
-      format('%s''s vaccination was due on %s. Please schedule a follow-up.', v_name, to_char(v_due, 'Mon DD, YYYY')),
+      'Expired vaccination',
+      format('%s''s vaccination expired on %s. Please schedule a follow-up.', v_name, to_char(v_due, 'Mon DD, YYYY')),
       'danger',
-      format('overdue:%s:%s', v_owner, v_due)
+      format('overdue:%s:%s:%s', v_owner, v_animal_id, v_due)
     )
     on conflict do nothing;
   end loop;
@@ -607,6 +643,45 @@ drop trigger if exists animals_notify_overdue on public.animals;
 create trigger animals_notify_overdue
 after insert or update on public.animals
 for each row execute function public.notify_overdue_vaccines();
+
+-- Notify an account owner when a vaccination schedule is first recorded or changed.
+create or replace function public.notify_vaccination_schedule()
+returns trigger
+language plpgsql
+security definer set search_path = public
+as $$
+declare
+  v_schedule_changed boolean := false;
+begin
+  if tg_op = 'INSERT' then
+    v_schedule_changed := true;
+  else
+    v_schedule_changed := old.next_due_date is distinct from new.next_due_date
+      or old.vaccinated is distinct from new.vaccinated;
+  end if;
+
+  if new.user_id is not null
+    and new.vaccinated
+    and new.next_due_date is not null
+    and v_schedule_changed then
+    insert into public.notifications (user_id, title, message, type, dedupe_key)
+    values (
+      new.user_id,
+      'Vaccination schedule set',
+      format('%s''s next vaccination is scheduled for %s.', new.name, to_char(new.next_due_date, 'Mon DD, YYYY')),
+      'info',
+      format('vaccination-schedule:%s:%s', new.id, new.next_due_date)
+    )
+    on conflict do nothing;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists animals_notify_vaccination_schedule on public.animals;
+create trigger animals_notify_vaccination_schedule
+after insert or update of next_due_date, vaccinated on public.animals
+for each row execute function public.notify_vaccination_schedule();
 
 alter table public.profiles enable row level security;
 alter table public.puroks enable row level security;
@@ -634,6 +709,18 @@ begin
   ) then
     alter publication supabase_realtime add table public.animals;
   end if;
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'puroks'
+  ) then
+    alter publication supabase_realtime add table public.puroks;
+  end if;
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'notifications'
+  ) then
+    alter publication supabase_realtime add table public.notifications;
+  end if;
 end $$;
 
 drop policy if exists "Users can read their own profile" on public.profiles;
@@ -647,25 +734,27 @@ create policy "Users can update their own profile"
   with check (id = auth.uid());
 
 drop policy if exists "Admins can manage profiles" on public.profiles;
-create policy "Admins can manage profiles"
+drop policy if exists "Staff can manage profiles" on public.profiles;
+create policy "Staff can manage profiles"
   on public.profiles for all to authenticated
-  using (public.is_admin())
-  with check (public.is_admin());
+  using (public.is_staff())
+  with check (public.is_staff());
 
 drop policy if exists "Authenticated users can read puroks" on public.puroks;
 create policy "Authenticated users can read puroks"
   on public.puroks for select to authenticated using (true);
 
 drop policy if exists "Staff can manage puroks" on public.puroks;
+drop policy if exists "Admins can manage puroks" on public.puroks;
 create policy "Staff can manage puroks"
   on public.puroks for all to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role in ('admin', 'bhw')))
-  with check (exists (select 1 from public.profiles where id = auth.uid() and role in ('admin', 'bhw')));
+  using (public.is_staff())
+  with check (public.is_staff());
 
 drop policy if exists "Staff can read animals" on public.animals;
 create policy "Staff can read animals"
   on public.animals for select to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role in ('admin', 'bhw')));
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'));
 
 drop policy if exists "Clients can read own animals" on public.animals;
 create policy "Clients can read own animals"
@@ -675,7 +764,7 @@ create policy "Clients can read own animals"
 drop policy if exists "Staff can add animals" on public.animals;
 create policy "Staff can add animals"
   on public.animals for insert to authenticated
-  with check (exists (select 1 from public.profiles where id = auth.uid() and role in ('admin', 'bhw')));
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'));
 
 drop policy if exists "Clients can add own animals" on public.animals;
 create policy "Clients can add own animals"
@@ -685,7 +774,7 @@ create policy "Clients can add own animals"
 drop policy if exists "Staff can update animals" on public.animals;
 create policy "Staff can update animals"
   on public.animals for update to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role in ('admin', 'bhw')));
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'));
 
 drop policy if exists "Clients can update own animals" on public.animals;
 drop policy if exists "Clients can update animals" on public.animals;
@@ -701,8 +790,8 @@ create policy "Authenticated users can read breeds"
 drop policy if exists "Staff can manage breeds" on public.breeds;
 create policy "Staff can manage breeds"
   on public.breeds for all to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role in ('admin', 'bhw')))
-  with check (exists (select 1 from public.profiles where id = auth.uid() and role in ('admin', 'bhw')));
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'));
 
 drop policy if exists "Authenticated users can read vaccines" on public.vaccines;
 create policy "Authenticated users can read vaccines"
@@ -711,14 +800,14 @@ create policy "Authenticated users can read vaccines"
 drop policy if exists "Staff can manage vaccines" on public.vaccines;
 create policy "Staff can manage vaccines"
   on public.vaccines for all to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role in ('admin', 'bhw')))
-  with check (exists (select 1 from public.profiles where id = auth.uid() and role in ('admin', 'bhw')));
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'));
 
 drop policy if exists "Staff can manage vaccination history" on public.vaccination_history;
 create policy "Staff can manage vaccination history"
   on public.vaccination_history for all to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role in ('admin', 'bhw')))
-  with check (exists (select 1 from public.profiles where id = auth.uid() and role in ('admin', 'bhw')));
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'));
 
 drop policy if exists "Users can read own animal vaccination history" on public.vaccination_history;
 create policy "Users can read own animal vaccination history"
@@ -730,10 +819,13 @@ create policy "Users can read own animal vaccination history"
   ));
 
 drop policy if exists "Staff can manage appointments" on public.appointments;
+drop policy if exists "Admins can manage appointments" on public.appointments;
 create policy "Staff can manage appointments"
   on public.appointments for all to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role in ('admin', 'bhw')))
-  with check (exists (select 1 from public.profiles where id = auth.uid() and role in ('admin', 'bhw')));
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'));
+
+drop policy if exists "Assigned BHW can view appointments" on public.appointments;
 
 drop policy if exists "Users can read own animal appointments" on public.appointments;
 create policy "Users can read own animal appointments"
@@ -744,7 +836,7 @@ create policy "Users can read own animal appointments"
       and animals.user_id = auth.uid()
   ));
 
--- Only clients send feedback; admin and bhw receive/manage it (see "Staff can manage feedback" below).
+-- Only clients send feedback; Staff receive and manage it.
 drop policy if exists "Users can submit feedback" on public.feedback;
 drop policy if exists "Clients can submit feedback" on public.feedback;
 create policy "Clients can submit feedback"
@@ -759,26 +851,19 @@ drop policy if exists "Users can read own feedback" on public.feedback;
 drop policy if exists "Staff can read feedback" on public.feedback;
 create policy "Staff can read feedback"
   on public.feedback for select to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role in ('admin', 'bhw')));
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'));
 
 drop policy if exists "Admins can manage feedback" on public.feedback;
 drop policy if exists "Staff can manage feedback" on public.feedback;
 create policy "Staff can manage feedback"
   on public.feedback for all to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role in ('admin', 'bhw')))
-  with check (exists (select 1 from public.profiles where id = auth.uid() and role in ('admin', 'bhw')));
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'));
 
--- Rows with user_id is null were written by the hidden super-admin
--- dashboard (a separate, non-Supabase-auth account — see
--- the super-admin dashboard CRUD actions), which a regular admin
--- role should never see. The app's own Audit tab already filters this via
--- fetchAuditLogPage() in src/app/audit-actions.ts; this policy is the same
--- rule enforced at the database level in case anything ever reads this
--- table directly instead of through that server action.
+-- Audit-log reads are restricted to the separate LGU portal, which uses the
+-- service role. No authenticated profile role can read these rows directly.
 drop policy if exists "Admins can read audit log" on public.audit_log;
-create policy "Admins can read audit log"
-  on public.audit_log for select to authenticated
-  using (user_id is not null and exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
+drop policy if exists "Staff can read audit log" on public.audit_log;
 
 -- Lets a client self-log their own animal registration (src/app/page.tsx
 -- registerAnimal, which inserts via the RLS-respecting browser client
@@ -807,8 +892,8 @@ create policy "Users can insert own notifications"
 drop policy if exists "Staff can manage vaccination appointments" on public.vaccination_appointments;
 create policy "Staff can manage vaccination appointments"
   on public.vaccination_appointments for all to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role in ('admin', 'bhw')))
-  with check (exists (select 1 from public.profiles where id = auth.uid() and role in ('admin', 'bhw')));
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'))
+  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'));
 
 drop policy if exists "Clients can read own vaccination appointments" on public.vaccination_appointments;
 create policy "Clients can read own vaccination appointments"
@@ -821,16 +906,14 @@ create policy "Assigned staff can read vaccination appointments"
   using (assigned_staff_id = auth.uid());
 
 drop policy if exists "Admins can read login attempts" on public.login_attempts;
-create policy "Admins can read login attempts"
-  on public.login_attempts for select to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'admin'));
+drop policy if exists "Staff can read login attempts" on public.login_attempts;
 
--- Staff invite links â€” super-admin generates a role-locked, single-use, expiring
+-- Staff invite links — LGU generates a role-locked, single-use, expiring
 -- registration link instead of anyone being able to self-select a staff role.
 create table if not exists public.staff_invites (
   id bigint generated by default as identity primary key,
   token text not null unique,
-  role public.user_role not null check (role in ('bhw', 'admin')),
+  role public.user_role not null check (role = 'staff'),
   expires_at timestamptz not null default (now() + interval '7 days'),
   used_at timestamptz,
   used_by uuid references auth.users(id) on delete set null,
@@ -839,13 +922,15 @@ create table if not exists public.staff_invites (
 
 create index if not exists staff_invites_token_idx on public.staff_invites (token);
 
--- The veterinarian role has been retired; drop any leftover invites for it
--- and tighten the constraint on databases created before this change.
+-- Convert old Admin/BHW invites into the unified Staff role.
+alter table public.staff_invites drop constraint if exists staff_invites_role_check;
+-- Veterinarian invitations are retired and cannot be converted into Staff invitations.
 delete from public.staff_invites where role::text = 'veterinarian';
+update public.staff_invites set role = 'staff' where role::text in ('admin', 'bhw');
 do $$
 begin
   alter table public.staff_invites drop constraint if exists staff_invites_role_check;
-  alter table public.staff_invites add constraint staff_invites_role_check check (role in ('bhw', 'admin'));
+  alter table public.staff_invites add constraint staff_invites_role_check check (role = 'staff');
 end $$;
 
 alter table public.staff_invites add column if not exists claim_id uuid;
@@ -906,20 +991,28 @@ revoke all on function public.finalize_staff_invite(bigint, uuid, uuid) from pub
 revoke all on function public.release_staff_invite(bigint, uuid) from public, anon, authenticated;
 
 alter table public.staff_invites enable row level security;
--- No client policies: only the service-role key (hidden admin dashboard, invite registration action) touches this table.
+-- No client policies: only the service-role key (LGU portal, invite registration action) touches this table.
 
--- One-time SMS codes for account changes (username/password)
+-- One-time SMS codes for account verification and account changes
 create table if not exists public.account_otps (
   id bigint generated by default as identity primary key,
   user_id uuid not null references auth.users(id) on delete cascade,
-  purpose text not null check (purpose in ('username_change', 'password_change')),
+  purpose text not null check (purpose in ('account_verification', 'username_change', 'password_change')),
   channel text not null check (channel = 'sms'),
   code_hash text not null,
   expires_at timestamptz not null,
   consumed_at timestamptz,
+  attempts integer not null default 0 check (attempts between 0 and 5),
   created_at timestamptz not null default now()
 );
 
+alter table public.account_otps add column if not exists attempts integer not null default 0;
+alter table public.account_otps drop constraint if exists account_otps_purpose_check;
+alter table public.account_otps add constraint account_otps_purpose_check
+  check (purpose in ('account_verification', 'username_change', 'password_change'));
+alter table public.account_otps drop constraint if exists account_otps_attempts_check;
+alter table public.account_otps add constraint account_otps_attempts_check check (attempts between 0 and 5);
+-- Only SMS codes are supported; discard any legacy codes delivered through another channel.
 delete from public.account_otps where channel <> 'sms';
 alter table public.account_otps drop constraint if exists account_otps_channel_check;
 alter table public.account_otps add constraint account_otps_channel_check check (channel = 'sms');
@@ -928,6 +1021,73 @@ create index if not exists account_otps_user_idx on public.account_otps (user_id
 
 alter table public.account_otps enable row level security;
 -- No client policies: this table is only ever touched by server actions using the service-role key.
+
+create or replace function public.verify_registration_otp(
+  p_username text,
+  p_contact text,
+  p_code_hash text
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  target_user_id uuid;
+  target_otp_id bigint;
+  stored_code_hash text;
+  otp_expires_at timestamptz;
+  otp_attempts integer;
+begin
+  select id into target_user_id
+  from public.profiles
+  where username = p_username
+    and contact_number = p_contact
+    and role = 'client'
+    and status = 'pending'
+  for update;
+
+  if not found then
+    return false;
+  end if;
+
+  select id, code_hash, expires_at, attempts
+  into target_otp_id, stored_code_hash, otp_expires_at, otp_attempts
+  from public.account_otps
+  where user_id = target_user_id
+    and purpose = 'account_verification'
+    and channel = 'sms'
+    and consumed_at is null
+  order by created_at desc
+  limit 1
+  for update;
+
+  if not found or otp_expires_at <= now() or otp_attempts >= 5 then
+    return false;
+  end if;
+
+  if stored_code_hash <> p_code_hash then
+    update public.account_otps
+    set attempts = attempts + 1
+    where id = target_otp_id;
+    return false;
+  end if;
+
+  update public.account_otps
+  set consumed_at = now()
+  where id = target_otp_id;
+
+  update public.profiles
+  set status = 'active'
+  where id = target_user_id
+    and status = 'pending';
+
+  return found;
+end;
+$$;
+
+revoke all on function public.verify_registration_otp(text, text, text) from public, anon, authenticated;
+grant execute on function public.verify_registration_otp(text, text, text) to service_role;
 
 -- Private bucket for registration ID photos
 insert into storage.buckets (id, name, public)
@@ -957,7 +1117,7 @@ create policy "Staff can read animal images"
   on storage.objects for select to authenticated
   using (
     bucket_id = 'animal-images'
-    and exists (select 1 from public.profiles where id = auth.uid() and role in ('admin', 'bhw'))
+    and exists (select 1 from public.profiles where id = auth.uid() and role = 'staff')
   );
 
 drop policy if exists "Users can remove their own animal images" on storage.objects;
@@ -976,9 +1136,10 @@ create policy "Users can read their own ID document"
   using (bucket_id = 'id-documents' and (storage.foldername(name))[1] = auth.uid()::text);
 
 drop policy if exists "Admins can read all ID documents" on storage.objects;
-create policy "Admins can read all ID documents"
+drop policy if exists "Staff can read all ID documents" on storage.objects;
+create policy "Staff can read all ID documents"
   on storage.objects for select to authenticated
-  using (bucket_id = 'id-documents' and public.is_admin());
+  using (bucket_id = 'id-documents' and public.is_staff());
 
 -- The original 6 puroks seeded here were placeholder/fictional names, now
 -- replaced below by the real 55 puroks/subdivisions of Barangay Estefania.
@@ -1066,4 +1227,6 @@ on conflict (name) do nothing;
 -- before the species column existed (insert ... on conflict do nothing
 -- above won't touch an already-existing row).
 update public.vaccines set species = 'Dog' where name in ('Nobivac DHPPi (Dog Core 5-in-1)', 'Vanguard Plus 5/L (Dog Core)') and species = 'Both';
+
+drop function if exists public.is_admin();
 update public.vaccines set species = 'Cat' where name in ('Purevax RCP (Cat Core Booster)') and species = 'Both';

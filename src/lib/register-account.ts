@@ -5,7 +5,7 @@ const MAX_PROFILE_PHOTO_BYTES = 5 * 1024 * 1024;
 
 export async function createAccountFromForm(
   formData: FormData,
-  role: "client" | "bhw" | "admin",
+  role: "client" | "staff",
   status: "pending" | "active"
 ): Promise<{ error?: string; userId?: string }> {
   const db = createAdminClient();
@@ -16,6 +16,7 @@ export async function createAccountFromForm(
   const username = (formData.get("username") as string | null)?.trim() ?? "";
   const contact = (formData.get("contact") as string | null)?.trim() ?? "";
   const profilePhoto = formData.get("profilePhoto");
+  const uploadedPhoto = profilePhoto instanceof File && profilePhoto.size > 0 ? profilePhoto : null;
 
   if (!/^[a-zA-Z0-9_.-]{3,80}$/.test(username)) {
     return { error: "Username must be 3–80 characters and use only letters, numbers, dots, underscores, or hyphens." };
@@ -25,9 +26,9 @@ export async function createAccountFromForm(
   }
   if (!fullName) return { error: "Full name is required." };
   if (password.length < 8) return { error: "Password must be at least 8 characters long." };
-  if (!(profilePhoto instanceof File) || profilePhoto.size === 0) return { error: "Choose a photo of yourself or use your camera." };
-  if (!profilePhoto.type.startsWith("image/")) return { error: "The uploaded photo must be an image file." };
-  if (profilePhoto.size > MAX_PROFILE_PHOTO_BYTES) return { error: "The photo must be smaller than 5MB. Choose a smaller image and try again." };
+  if (!uploadedPhoto && role !== "client") return { error: "Choose a photo of yourself or use your camera." };
+  if (uploadedPhoto && !uploadedPhoto.type.startsWith("image/")) return { error: "The uploaded photo must be an image file." };
+  if (uploadedPhoto && uploadedPhoto.size > MAX_PROFILE_PHOTO_BYTES) return { error: "The photo must be smaller than 5MB. Choose a smaller image and try again." };
 
   // Usernames are also used to sign in, so check the profiles unique index
   // before Auth reports a duplicate synthetic identity.
@@ -52,20 +53,23 @@ export async function createAccountFromForm(
   if (!data.user) return { error: "Registration failed. Please try again." };
   const userId = data.user.id;
 
-  const path = `${userId}/profile-photo.jpg`;
-  const { error: uploadError } = await db.storage.from("id-documents").upload(path, profilePhoto, {
-    contentType: profilePhoto.type,
-    upsert: true,
-  });
-  if (uploadError) {
-    await db.auth.admin.deleteUser(userId).catch(() => {});
-    return { error: "Could not upload your photo. Please try again." };
+  let path: string | null = null;
+  if (uploadedPhoto) {
+    path = `${userId}/profile-photo.jpg`;
+    const { error: uploadError } = await db.storage.from("id-documents").upload(path, uploadedPhoto, {
+      contentType: uploadedPhoto.type,
+      upsert: true,
+    });
+    if (uploadError) {
+      await db.auth.admin.deleteUser(userId).catch(() => {});
+      return { error: "Could not upload your photo. Please try again." };
+    }
   }
 
   // Keep the deployed approval-photo column and bucket contract for compatibility.
   const { error: profileError } = await db.from("profiles").update({ role, status, id_document_reference: path }).eq("id", userId);
   if (profileError) {
-    await db.storage.from("id-documents").remove([path]).catch(() => {});
+    if (path) await db.storage.from("id-documents").remove([path]).catch(() => {});
     await db.auth.admin.deleteUser(userId).catch(() => {});
     return { error: "Could not finish creating the account. Please try again." };
   }

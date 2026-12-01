@@ -1,14 +1,14 @@
-import SkeletonBlock from "../../Skeleton";
+import SkeletonBlock from "@/app/_components/shared/Skeleton";
 
 export default function Loading() {
   return (
-    <main className="admin-shell admin-dashboard-loading" role="status" aria-label="Loading administrator dashboard" aria-busy="true">
+    <main className="admin-shell admin-dashboard-loading" role="status" aria-label="Loading LGU dashboard" aria-busy="true">
       <aside className="admin-sidebar" aria-hidden="true">
         <div className="admin-sidebar-brand">
           <SkeletonBlock className="admin-loading-mark" />
           <span>VacciTrack</span>
         </div>
-        <p className="admin-sidebar-label">Administration</p>
+        <p className="admin-sidebar-label">LGU account</p>
         <nav className="admin-sidebar-nav">
           {Array.from({ length: 9 }, (_, index) => (
             <div key={index} className="admin-nav-item">

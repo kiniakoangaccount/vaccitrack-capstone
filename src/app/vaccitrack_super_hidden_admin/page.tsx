@@ -2,15 +2,15 @@
 
 import { useActionState } from "react";
 import Link from "next/link";
-import { adminLogin } from "./actions";
+import { lguLogin } from "./actions";
 import { PawPrint, ShieldCheck } from "lucide-react";
 
 type ActionState = { error: string } | null;
 
-export default function AdminLoginPage() {
+export default function LguLoginPage() {
   const [state, formAction, pending] = useActionState<ActionState, FormData>(
     async (_prev: ActionState, formData: FormData) => {
-      const result = await adminLogin(formData);
+      const result = await lguLogin(formData);
       return result ?? null;
     },
     null
@@ -24,8 +24,8 @@ export default function AdminLoginPage() {
             <ShieldCheck size={22} />
           </span>
           <div>
-            <p className="admin-login-eyebrow">ADMINISTRATOR ACCESS</p>
-            <h1 className="admin-login-title">Admin Portal</h1>
+            <p className="admin-login-eyebrow">LGU ACCOUNT ACCESS</p>
+            <h1 className="admin-login-title">LGU Portal</h1>
           </div>
         </div>
 
@@ -43,7 +43,7 @@ export default function AdminLoginPage() {
               required
               autoComplete="username"
               autoFocus
-              placeholder="Enter admin username"
+              placeholder="Enter LGU username"
             />
           </label>
           <label>
@@ -53,7 +53,7 @@ export default function AdminLoginPage() {
               type="password"
               required
               autoComplete="current-password"
-              placeholder="Enter admin password"
+              placeholder="Enter LGU password"
             />
           </label>
 
@@ -64,7 +64,7 @@ export default function AdminLoginPage() {
           )}
 
           <button className="admin-login-submit" type="submit" disabled={pending}>
-            {pending ? "Signing in…" : "Sign in as Administrator"}
+            {pending ? "Signing in…" : "Sign in to LGU account"}
           </button>
         </form>
 

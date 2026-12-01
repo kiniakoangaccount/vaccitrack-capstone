@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase-admin";
 
-const SESSION_COOKIE = "admin_session";
+const SESSION_COOKIE = "lgu_session";
 const SESSION_MAX_AGE = 60 * 60 * 8;
 const LOCKOUT_WINDOW_MS = 15 * 60 * 1000;
 const MAX_FAILED_ATTEMPTS = 5;
@@ -27,9 +27,9 @@ function makeToken(username: string): string | null {
   return signature ? `${payload}.${signature}` : null;
 }
 
-export async function adminLogin(formData: FormData): Promise<{ error: string } | never> {
-  const adminUsername = process.env.ADMIN_USERNAME;
-  const adminPassword = process.env.ADMIN_PASSWORD;
+export async function lguLogin(formData: FormData): Promise<{ error: string } | never> {
+  const lguUsername = process.env.ADMIN_USERNAME;
+  const lguPassword = process.env.ADMIN_PASSWORD;
   const username = (formData.get("username") as string | null)?.trim() ?? "";
   const password = (formData.get("password") as string | null) ?? "";
   const ip = await getClientIp();
@@ -48,8 +48,8 @@ export async function adminLogin(formData: FormData): Promise<{ error: string } 
   }
 
   const ok = Boolean(
-    adminUsername && adminPassword && process.env.ADMIN_SESSION_SECRET &&
-    username === adminUsername && password === adminPassword
+    lguUsername && lguPassword && process.env.ADMIN_SESSION_SECRET &&
+    username === lguUsername && password === lguPassword
   );
   await db?.from("login_attempts").insert({ username, ip_address: ip, success: ok });
 
@@ -58,7 +58,7 @@ export async function adminLogin(formData: FormData): Promise<{ error: string } 
   }
 
   const token = makeToken(username);
-  if (!token) return { error: "Administrator authentication is not configured." };
+  if (!token) return { error: "LGU authentication is not configured." };
 
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE, token, {
@@ -72,13 +72,13 @@ export async function adminLogin(formData: FormData): Promise<{ error: string } 
   redirect("/vaccitrack_super_hidden_admin/dashboard");
 }
 
-export async function adminLogout(): Promise<never> {
+export async function lguLogout(): Promise<never> {
   const cookieStore = await cookies();
   cookieStore.delete(SESSION_COOKIE);
   redirect("/vaccitrack_super_hidden_admin");
 }
 
-export async function getAdminSession(): Promise<{ username: string } | null> {
+export async function getLguSession(): Promise<{ username: string } | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (!token) return null;

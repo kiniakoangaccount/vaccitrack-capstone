@@ -3,8 +3,7 @@ import { createAdminClient } from "@/lib/supabase-admin";
 import InviteRegisterForm from "./InviteRegisterForm";
 
 const ROLE_LABELS: Record<string, string> = {
-  bhw: "Barangay Health Worker",
-  admin: "Administrator",
+  staff: "Staff",
 };
 
 export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
@@ -18,7 +17,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   if (invite.used_at) return <InvalidInvite reason="This invite link has already been used." />;
   if (new Date(invite.expires_at) < new Date()) return <InvalidInvite reason="This invite link has expired." />;
 
-  return <InviteRegisterForm token={token} role={invite.role} roleLabel={ROLE_LABELS[invite.role] ?? invite.role} />;
+  return <InviteRegisterForm token={token} roleLabel={ROLE_LABELS[invite.role] ?? invite.role} />;
 }
 
 function InvalidInvite({ reason }: { reason: string }) {
@@ -28,7 +27,7 @@ function InvalidInvite({ reason }: { reason: string }) {
         <div className="brand"><span className="brand-mark"><PawPrint size={20} /></span><span>VacciTrack</span></div>
         <p className="eyebrow">STAFF INVITATION</p>
         <h1>Invite link unavailable</h1>
-        <p className="heading-sub">{reason} Contact an administrator for a new link.</p>
+        <p className="heading-sub">{reason} Contact the LGU for a new link.</p>
       </section>
     </main>
   );

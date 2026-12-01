@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { getAdminSession, adminLogout } from "../actions";
+import { getLguSession, lguLogout } from "../actions";
 import { createAdminClient } from "@/lib/supabase-admin";
 import UsersPanel from "./UsersPanel";
 import PendingPanel from "./PendingPanel";
@@ -8,19 +8,22 @@ import FeedbackPanel from "./FeedbackPanel";
 import AuditPanel from "./AuditPanel";
 import MessageHistoryPanel from "./MessageHistoryPanel";
 import InvitesPanel from "./InvitesPanel";
-import { listStaffInvites, type StaffInvite } from "./crud-actions";
+import { createLguUser, listStaffInvites, type StaffInvite } from "./crud-actions";
+import CreateUserAccountForm from "@/app/_components/workspace/CreateUserAccountForm";
 import SmsTestForm from "./SmsTestForm";
 import {
   ShieldCheck, Users, PawPrint, Activity, Bell,
   LogOut, MessageSquare, Clock, XCircle,
   UserPlus, MapPin, Menu,
 } from "lucide-react";
-import { SmsComposer } from "@/app/SmsComposer";
+import { SmsComposer } from "@/app/_components/workspace/SmsComposer";
 import AdminMapPanel from "./AdminMapPanel";
-import { purokOptions, getAnimalStatus } from "@/lib/map-data";
-import type { MapAnimal } from "../../LeafletMap";
+import PuroksPanel from "./PuroksPanel";
+import type { ManagedPurok } from "./purok-actions";
+import { purokOptions, getAnimalStatus, getVaccinationDueDate } from "@/lib/map-data";
+import type { MapAnimal } from "@/app/_components/maps/LeafletMap";
 
-type Tab = "overview" | "users" | "pending" | "feedback" | "audit" | "invites" | "map" | "sms" | "messages";
+type Tab = "overview" | "users" | "pending" | "feedback" | "audit" | "invites" | "map" | "puroks" | "sms" | "messages";
 
 interface Profile {
   id: string;
@@ -48,12 +51,12 @@ interface FeedbackRow {
   created_at: string;
 }
 
-export default async function AdminDashboardPage({
+export default async function LguDashboardPage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string>>;
 }) {
-  const session = await getAdminSession();
+  const session = await getLguSession();
   if (!session) redirect("/vaccitrack_super_hidden_admin");
 
   const params = await searchParams;
@@ -67,7 +70,7 @@ export default async function AdminDashboardPage({
     ? await Promise.all([
         db!.from("animals").select("id", { count: "exact", head: true }),
         db!.from("animals").select("id", { count: "exact", head: true }).eq("vaccinated", true),
-        db!.from("profiles").select("id", { count: "exact", head: true }).eq("status", "pending"),
+        db!.from("profiles").select("id", { count: "exact", head: true }).eq("status", "pending").neq("role", "client"),
         db!.from("profiles").select("id", { count: "exact", head: true }),
         db!.from("feedback").select("id", { count: "exact", head: true }).eq("status", "New"),
       ])
@@ -87,6 +90,7 @@ export default async function AdminDashboardPage({
   let feedbackRows: FeedbackRow[] = [];
   let invites: StaffInvite[] = [];
   let mapAnimals: MapAnimal[] = [];
+  let managedPuroks: ManagedPurok[] = [];
 
   if (supaCfg && tab === "users") {
     const { data } = await db!.from("profiles")
@@ -98,7 +102,7 @@ export default async function AdminDashboardPage({
   if (supaCfg && tab === "pending") {
     const { data } = await db!.from("profiles")
       .select("id, full_name, username, role, status, contact_number, id_document_reference, created_at")
-      .eq("status", "pending").order("created_at", { ascending: false });
+      .eq("status", "pending").neq("role", "client").order("created_at", { ascending: false });
     pendingProfiles = await Promise.all(((data as Profile[]) ?? []).map(async (p) => {
       if (!p.id_document_reference) return { ...p, idDocumentUrl: null };
       const { data: signed } = await db!.storage.from("id-documents").createSignedUrl(p.id_document_reference, 600);
@@ -120,29 +124,42 @@ export default async function AdminDashboardPage({
 
   if (supaCfg && tab === "map") {
     const { data } = await db!.from("animals")
-      .select("id, name, species, owner_name, vaccinated, next_due_date, latitude, longitude, puroks(name)");
-    mapAnimals = ((data as { id: number; name: string; species: string; owner_name: string; vaccinated: boolean; next_due_date: string | null; latitude: number | null; longitude: number | null; puroks: { name: string } | { name: string }[] | null }[]) ?? []).map((r) => ({
+      .select("id, name, species, classification, owner_name, contact_number, breed, age, vaccinated, vaccine_date, next_due_date, vaccine_type, latitude, longitude, puroks(name)");
+    mapAnimals = ((data as { id: number; name: string; species: string; classification: string; owner_name: string; contact_number: string | null; breed: string | null; age: number | null; vaccinated: boolean; vaccine_date: string | null; next_due_date: string | null; vaccine_type: string | null; latitude: number | null; longitude: number | null; puroks: { name: string } | { name: string }[] | null }[]) ?? []).map((r) => ({
       id: r.id,
       name: r.name,
       species: r.species,
+      classification: r.classification,
       owner: r.owner_name,
       purok: Array.isArray(r.puroks) ? r.puroks[0]?.name ?? "Unassigned" : r.puroks?.name ?? "Unassigned",
       vaccinated: r.vaccinated,
-      status: getAnimalStatus(r.vaccinated, r.next_due_date),
+      status: getAnimalStatus(r.vaccinated, getVaccinationDueDate(r.vaccine_date, r.next_due_date), new Date(), r.vaccine_date),
+      vaccineDate: r.vaccine_date,
+      nextDueDate: getVaccinationDueDate(r.vaccine_date, r.next_due_date),
+      vaccineType: r.vaccine_type ?? undefined,
+      breed: r.breed ?? undefined,
+      age: r.age,
+      contact: r.contact_number ?? "",
       latitude: r.latitude,
       longitude: r.longitude,
     }));
   }
 
+  if (supaCfg && tab === "puroks") {
+    const { data } = await db!.from("puroks").select("id, name, latitude, longitude").order("name");
+    managedPuroks = ((data ?? []) as ManagedPurok[]);
+  }
+
   const navItems: { key: Tab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { key: "overview",  label: "Overview",             icon: <Activity size={16} /> },
     { key: "users",     label: "User accounts",        icon: <Users size={16} />,          badge: stats.users },
-    { key: "pending",   label: "Pending verification", icon: <Clock size={16} />,          badge: stats.pending > 0 ? stats.pending : undefined },
+    { key: "pending",   label: "Pending account review", icon: <Clock size={16} />,        badge: stats.pending > 0 ? stats.pending : undefined },
     { key: "invites",   label: "Invite staff",         icon: <UserPlus size={16} /> },
     { key: "feedback",  label: "Feedback",             icon: <MessageSquare size={16} />,  badge: stats.feedback > 0 ? stats.feedback : undefined },
     { key: "sms",       label: "SMS messaging",         icon: <MessageSquare size={16} /> },
     { key: "messages",  label: "Sent messages",         icon: <Clock size={16} /> },
     { key: "map",       label: "Coverage map",         icon: <MapPin size={16} /> },
+    { key: "puroks",    label: "Purok areas",           icon: <MapPin size={16} /> },
     { key: "audit",     label: "Audit log",            icon: <ShieldCheck size={16} /> },
   ];
 
@@ -155,7 +172,7 @@ export default async function AdminDashboardPage({
           <span className="brand-mark brand-mark-admin"><PawPrint size={17} /></span>
           <span>VacciTrack</span>
         </div>
-        <p className="admin-sidebar-label">Administration</p>
+        <p className="admin-sidebar-label">LGU account</p>
         <nav className="admin-sidebar-nav">
           {navItems.map((item) => (
             <a
@@ -178,10 +195,10 @@ export default async function AdminDashboardPage({
             <span className="admin-avatar">{session.username.slice(0, 2).toUpperCase()}</span>
             <span>
               <strong>{session.username}</strong>
-              <small>Administrator</small>
+              <small>LGU official</small>
             </span>
           </div>
-          <form action={adminLogout}>
+          <form action={lguLogout}>
             <button className="admin-logout-btn" type="submit" title="Sign out">
               <LogOut size={15} />
             </button>
@@ -195,10 +212,10 @@ export default async function AdminDashboardPage({
         <header className="admin-topbar">
           <label htmlFor="admin-nav-toggle" className="admin-mobile-nav-toggle" aria-label="Open navigation"><Menu size={20} /></label>
           <div className="admin-crumb">
-            Admin <span>/</span> {navItems.find((n) => n.key === tab)?.label}
+            LGU <span>/</span> {navItems.find((n) => n.key === tab)?.label}
           </div>
           <div className="admin-topbar-badge">
-            <ShieldCheck size={14} /> Administrator session
+            <ShieldCheck size={14} /> LGU account session
           </div>
         </header>
 
@@ -208,9 +225,9 @@ export default async function AdminDashboardPage({
           {tab === "overview" && (
             <>
               <div className="admin-page-heading">
-                <p className="eyebrow">ADMINISTRATOR PANEL</p>
+                <p className="eyebrow">LGU ACCOUNT</p>
                 <h1>Welcome back, {session.username}.</h1>
-                <p className="heading-sub">Full administrative access to VacciTrack — Barangay Estefania.</p>
+                <p className="heading-sub">System administration for VacciTrack — Barangay Estefania.</p>
               </div>
 
               {!supaCfg && (
@@ -234,7 +251,7 @@ export default async function AdminDashboardPage({
                 <Link href="/vaccitrack_super_hidden_admin/dashboard?tab=pending" className="admin-stat-card admin-stat-hoverable admin-stat-link">
                   <span className="admin-stat-icon amber"><Clock size={17} /></span>
                   <p className="admin-stat-number">{supaCfg ? stats.pending : "—"}</p>
-                  <p className="admin-stat-label">Pending verifications</p>
+                  <p className="admin-stat-label">Pending account approvals</p>
                 </Link>
                 <Link href="/vaccitrack_super_hidden_admin/dashboard?tab=feedback" className="admin-stat-card admin-stat-hoverable admin-stat-link">
                   <span className="admin-stat-icon red"><MessageSquare size={17} /></span>
@@ -247,8 +264,8 @@ export default async function AdminDashboardPage({
                 <Link href="/vaccitrack_super_hidden_admin/dashboard?tab=pending" className="admin-quick-card admin-quick-warn">
                   <Clock size={20} />
                   <div>
-                    <strong>Pending verifications</strong>
-                    <p>{stats.pending} account{stats.pending !== 1 ? "s" : ""} waiting for ID review</p>
+                    <strong>Pending account approvals</strong>
+                    <p>{stats.pending} account{stats.pending !== 1 ? "s" : ""} awaiting review</p>
                   </div>
                   <span>Review →</span>
                 </Link>
@@ -285,7 +302,7 @@ export default async function AdminDashboardPage({
               <div className="admin-info-panel">
                 <ShieldCheck size={18} />
                 <div>
-                  <strong>Administrator session active</strong>
+                  <strong>LGU account session active</strong>
                   <p>Signed in as <strong>{session.username}</strong>. Session expires in 8 hours.</p>
                 </div>
               </div>
@@ -295,12 +312,17 @@ export default async function AdminDashboardPage({
           {/* ── USERS ── */}
           {tab === "users" && (
             <>
-              <div className="admin-page-heading">
-                <p className="eyebrow">USER MANAGEMENT</p>
-                <h1>All user accounts</h1>
-                <p className="heading-sub">Edit role and status, or permanently delete any account.</p>
+              <div className="admin-page-heading admin-user-heading">
+                <div>
+                  <p className="eyebrow">USER MANAGEMENT</p>
+                  <h1>All user accounts</h1>
+                  <p className="heading-sub">Edit role and status, or permanently delete any account.</p>
+                </div>
+                {supaCfg && <CreateUserAccountForm createAccount={createLguUser} />}
               </div>
-              {!supaCfg ? <NotConfigured /> : <UsersPanel profiles={profiles} />}
+              {!supaCfg ? <NotConfigured /> : <>
+                <UsersPanel profiles={profiles} />
+              </>}
             </>
           )}
 
@@ -308,9 +330,9 @@ export default async function AdminDashboardPage({
           {tab === "pending" && (
             <>
               <div className="admin-page-heading">
-                <p className="eyebrow">IDENTITY VERIFICATION</p>
-                <h1>Pending accounts</h1>
-                <p className="heading-sub">Approve civilian registrations to grant access, or reject invalid submissions.</p>
+                <p className="eyebrow">STAFF ACCOUNT REVIEW</p>
+                <h1>Pending staff accounts</h1>
+                <p className="heading-sub">Review pending Staff accounts before granting access. Pet-owner accounts are activated after mobile OTP verification.</p>
               </div>
               {!supaCfg ? <NotConfigured /> : <PendingPanel profiles={pendingProfiles} />}
             </>
@@ -322,7 +344,7 @@ export default async function AdminDashboardPage({
               <div className="admin-page-heading">
                 <p className="eyebrow">STAFF ONBOARDING</p>
                 <h1>Invite staff</h1>
-                <p className="heading-sub">Generate a role-locked registration link for a BHW or administrator. Each link works once and expires after 7 days.</p>
+                <p className="heading-sub">Generate a role-locked Staff registration link. Each link works once and expires after 7 days; the account remains pending until approved.</p>
               </div>
               {!supaCfg ? <NotConfigured /> : <InvitesPanel invites={invites} />}
             </>
@@ -349,6 +371,17 @@ export default async function AdminDashboardPage({
                 <p className="heading-sub">Every registered animal across every purok, for field planning.</p>
               </div>
               {!supaCfg ? <NotConfigured /> : <AdminMapPanel animals={mapAnimals} puroks={purokOptions} />}
+            </>
+          )}
+
+          {tab === "puroks" && (
+            <>
+              <div className="admin-page-heading">
+                <p className="eyebrow">AREA MANAGEMENT</p>
+                <h1>Purok areas</h1>
+                <p className="heading-sub">Add, edit, and remove service areas. Updates flow into the workspace coverage and vaccination reports.</p>
+              </div>
+              {!supaCfg ? <NotConfigured /> : <PuroksPanel initialPuroks={managedPuroks} />}
             </>
           )}
 
