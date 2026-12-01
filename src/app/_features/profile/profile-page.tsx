@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { User as SupabaseUser } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase";
-import { updateProfile, updateNotificationPreferences, requestAccountOtp, changeUsernameWithOtp, changePasswordWithOtp, type ReminderLanguage } from "@/app/_features/profile/profile-actions";
+import { changePasswordWithOtp, changeUsernameWithOtp, getOwnProfilePictureUrl, requestAccountOtp, updateNotificationPreferences, updateProfile, uploadOwnProfilePicture, type ReminderLanguage } from "@/app/_features/profile/profile-actions";
 import { ShieldCheck, Bell, EyeOff, User, Key, CheckCircle2, AlertCircle, Menu, X, ArrowLeft } from "lucide-react";
 import WorkspaceLoadingScreen from "@/app/_components/shared/WorkspaceLoadingScreen";
 
@@ -19,9 +19,10 @@ export default function ProfilePage() {
   const [checkingAuth, setCheckingAuth] = useState(Boolean(supabase));
   const [showMobileNav, setShowMobileNav] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [pictureBusy, setPictureBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [profile, setProfile] = useState({ fullName: "", contact: "", username: "" });
+  const [profile, setProfile] = useState({ fullName: "", contact: "", username: "", role: "viewer", pictureUrl: null as string | null });
   const [reminderPreferences, setReminderPreferences] = useState({
     preferredLanguage: "en" as ReminderLanguage,
     notifySms: true,
@@ -45,11 +46,18 @@ export default function ProfilePage() {
       const user = result.data.user;
       if (!user) { router.replace("/signin"); return; }
       const { data, error: profileError } = await supabase.from("profiles")
-        .select("full_name, contact_number, username, preferred_language, notify_sms")
+        .select("full_name, contact_number, username, role, preferred_language, notify_sms")
         .eq("id", user.id)
         .maybeSingle();
       if (profileError) setError(`Could not load your profile: ${profileError.message}`);
-      setProfile({ fullName: data?.full_name ?? "", contact: data?.contact_number ?? "", username: data?.username ?? "" });
+      const role = data?.role ?? "viewer";
+      let pictureUrl: string | null = null;
+      if (role === "client" || role === "staff") {
+        const picture = await getOwnProfilePictureUrl();
+        if (picture.error) setError(`Could not load your profile picture: ${picture.error}`);
+        else pictureUrl = picture.url ?? null;
+      }
+      setProfile({ fullName: data?.full_name ?? "", contact: data?.contact_number ?? "", username: data?.username ?? "", role, pictureUrl });
       setReminderPreferences({
         preferredLanguage: data?.preferred_language === "tl" || data?.preferred_language === "hil" ? data.preferred_language : "en",
         notifySms: data?.notify_sms ?? true,
@@ -57,6 +65,26 @@ export default function ProfilePage() {
       setCheckingAuth(false);
     });
   }, [supabase, router]);
+
+  async function handleProfilePictureChange(file: File | undefined) {
+    if (!file) return;
+    setError("");
+    setSuccess("");
+    setPictureBusy(true);
+    try {
+      const formData = new FormData();
+      formData.set("photo", file);
+      const result = await uploadOwnProfilePicture(formData);
+      if (result.error) { setError(result.error); return; }
+      const pictureUrl = result.url;
+      if (pictureUrl) setProfile((current) => ({ ...current, pictureUrl }));
+      setSuccess(result.warning ?? "Your profile picture was updated.");
+    } catch (uploadError) {
+      setError(uploadError instanceof Error ? uploadError.message : "Could not upload your profile picture.");
+    } finally {
+      setPictureBusy(false);
+    }
+  }
 
   async function sendCode(purpose: "username_change" | "password_change") {
     setError("");
@@ -83,7 +111,7 @@ export default function ProfilePage() {
           <Link href="/" className="nav-item"><User size={17} /> My account</Link>
           <Link href="/settings" className="nav-item"><Bell size={17} /> Account settings</Link>
         </nav>
-        <div className="sidebar-footer"><div className="user-row"><span className="avatar">{initials(profile.fullName)}</span><span><strong>{profile.fullName || "VacciTrack user"}</strong><small>{profile.username ? `@${profile.username}` : "No username set"}</small></span><EyeOff size={15} /></div></div>
+        <div className="sidebar-footer"><div className="user-row"><span className={`avatar${profile.pictureUrl ? " avatar-photo" : ""}`}>{profile.pictureUrl ? <img src={profile.pictureUrl} alt="" /> : initials(profile.fullName)}</span><span><strong>{profile.fullName || "VacciTrack user"}</strong><small>{profile.username ? `@${profile.username}` : "No username set"}</small></span><EyeOff size={15} /></div></div>
       </aside>
       {showMobileNav && <div className="sidebar-backdrop" onClick={() => setShowMobileNav(false)} />}
 
@@ -94,13 +122,39 @@ export default function ProfilePage() {
           <div className="page-heading">
             <p className="eyebrow">MY ACCOUNT</p>
             <h1>Profile and security</h1>
-            <p className="heading-sub">Update your contact details, username, and password.</p>
+            <p className="heading-sub">Update your profile picture, contact details, username, and password.</p>
           </div>
 
           {error && <div className="notice danger"><AlertCircle size={18} /><span>{error}</span></div>}
           {success && <div className="notice"><CheckCircle2 size={18} /><span>{success}</span></div>}
 
           <div className="account-page">
+            {(profile.role === "client" || profile.role === "staff") && (
+              <section className="account-section">
+                <p className="eyebrow">PROFILE PHOTO</p>
+                <h2>Profile picture</h2>
+                <p className="heading-sub">Choose a clear JPEG, PNG, or WebP image up to 5 MB. Only you can access your photo.</p>
+                <div className="profile-picture-editor">
+                  <span className={`avatar profile-picture-preview${profile.pictureUrl ? " avatar-photo" : ""}`}>
+                    {profile.pictureUrl ? <img src={profile.pictureUrl} alt="" /> : initials(profile.fullName)}
+                  </span>
+                  <label className="account-input profile-picture-input">
+                    {pictureBusy ? "Uploading…" : "Choose or replace photo"}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={pictureBusy}
+                      onChange={(event) => {
+                        const file = event.currentTarget.files?.[0];
+                        event.currentTarget.value = "";
+                        void handleProfilePictureChange(file);
+                      }}
+                    />
+                  </label>
+                </div>
+              </section>
+            )}
+
             <section className="account-section">
               <p className="eyebrow">CONTACT DETAILS</p>
               <h2>Personal information</h2>

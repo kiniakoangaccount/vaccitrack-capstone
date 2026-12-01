@@ -18,15 +18,15 @@ export default function SettingsPage() {
   const router = useRouter();
   const [checkingAuth, setCheckingAuth] = useState(Boolean(supabase));
   const [showMobileNav, setShowMobileNav] = useState(false);
-  const [profile, setProfile] = useState({ fullName: "", username: "", role: "viewer" });
+  const [profile, setProfile] = useState({ fullName: "", username: "" });
 
   useEffect(() => {
     if (!supabase) return;
     void supabase.auth.getUser().then(async (result: { data: { user: SupabaseUser | null } }) => {
       const user = result.data.user;
       if (!user) { router.replace("/signin"); return; }
-      const { data } = await supabase.from("profiles").select("full_name, username, role").eq("id", user.id).maybeSingle();
-      setProfile({ fullName: data?.full_name ?? "", username: data?.username ?? "", role: data?.role ?? "viewer" });
+      const { data } = await supabase.from("profiles").select("full_name, username").eq("id", user.id).maybeSingle();
+      setProfile({ fullName: data?.full_name ?? "", username: data?.username ?? "" });
       setCheckingAuth(false);
     });
   }, [supabase, router]);
@@ -58,7 +58,7 @@ export default function SettingsPage() {
           <div className="page-heading">
             <p className="eyebrow">LOOKUP TABLES</p>
             <h1>Puroks and vaccines</h1>
-            <p className="heading-sub">Manage the shared lists used across the registry and planning tools.</p>
+            <p className="heading-sub">Review the shared lists used across the registry and planning tools. The LGU account manages these entries.</p>
           </div>
 
           <div className="settings-page">
@@ -68,7 +68,7 @@ export default function SettingsPage() {
                   <h2>Purok areas</h2>
                   <p>Geographic pin areas used to group animal records on the map and planning views.</p>
                 </div>
-                {supabase ? <PurokManager canManage={profile.role === "staff"} /> : <div className="settings-empty"><MapPin size={24} /><p>Supabase is not configured, so lookup tables are managed from the database directly.</p></div>}
+                {supabase ? <PurokManager canManage={false} /> : <div className="settings-empty"><MapPin size={24} /><p>Supabase is not configured, so lookup tables are managed from the database directly.</p></div>}
               </div>
             </section>
 
@@ -78,7 +78,7 @@ export default function SettingsPage() {
                   <h2>Vaccines</h2>
                   <p>Available vaccine types for dropdown selection in vaccination records.</p>
                 </div>
-                {supabase ? <VaccineManager /> : <div className="settings-empty"><Save size={24} /><p>Supabase is not configured, so vaccines are available as a small built-in list for registration.</p></div>}
+                {supabase ? <VaccineManager canManage={false} /> : <div className="settings-empty"><Save size={24} /><p>Supabase is not configured, so vaccines are available as a small built-in list for registration.</p></div>}
               </div>
             </section>
           </div>
@@ -177,7 +177,7 @@ function PurokManager({ canManage }: { canManage: boolean }) {
           <button className="primary-button" type="submit" disabled={saving || !form.name.trim()} data-loading={saving ? "true" : undefined} aria-busy={saving}><Save size={14} /> {editing ? "Update" : "Add"} purok</button>
           {editing && <button className="secondary-button" type="button" onClick={() => { setEditing(null); setForm({ name: "", latitude: "", longitude: "" }); }}>Cancel</button>}
         </div>
-      </form> : <p className="module-muted" style={{ margin: "14px 0" }}>Only administrators can add, edit, or remove purok areas.</p>}
+      </form> : <p className="module-muted" style={{ margin: "14px 0" }}>Purok areas are read-only here. The LGU account manages this list.</p>}
       {error && <div className="notice danger"><Trash2 size={14} /><span>{error}</span></div>}
       {loading ? <SettingsListSkeleton type="purok" /> : (
         <ul className="settings-list">
@@ -208,7 +208,7 @@ function PurokManager({ canManage }: { canManage: boolean }) {
     </div>
   );
 }
-function VaccineManager() {
+function VaccineManager({ canManage }: { canManage: boolean }) {
   const supabase = createClient();
   const [vaccines, setVaccines] = useState<{ id: number; name: string; species: string }[]>([]);
   const [loading, setLoading] = useState(true);
@@ -268,7 +268,7 @@ function VaccineManager() {
 
   return (
     <div>
-      <form className="settings-form" onSubmit={submit}>
+      {canManage && <form className="settings-form" onSubmit={submit}>
         <div className="settings-grid-2">
           <input className="account-input" placeholder="Vaccine name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
           <select className="account-input" value={form.species} onChange={(e) => setForm({ ...form, species: e.target.value })}>
@@ -281,7 +281,8 @@ function VaccineManager() {
           <button className="primary-button" type="submit" disabled={saving || !form.name.trim()} data-loading={saving ? "true" : undefined} aria-busy={saving}><Save size={14} /> {editing ? "Update" : "Add"} vaccine</button>
           {editing && <button className="secondary-button" type="button" onClick={() => { setEditing(null); setForm({ name: "", species: "Both" }); }}>Cancel</button>}
         </div>
-      </form>
+      </form>}
+      {!canManage && <p className="module-muted" style={{ margin: "14px 0" }}>Vaccines are read-only here. The LGU account manages this list.</p>}
       {error && <div className="notice danger"><Trash2 size={14} /><span>{error}</span></div>}
       {loading ? <SettingsListSkeleton type="vaccine" /> : (
         <ul className="settings-list">
@@ -291,15 +292,15 @@ function VaccineManager() {
                 <span className="settings-row-name">{v.name}</span>
                 <span className="settings-row-meta"><span className="settings-species-tag" data-species={v.species.toLowerCase()}>{v.species === "Both" ? "Dog & Cat" : v.species}</span></span>
               </div>
-              <div className="settings-row-actions">
+              {canManage && <div className="settings-row-actions">
                 <button className="icon-button" title="Edit" onClick={() => { setEditing(v.id); setForm({ name: v.name, species: v.species }); }}><Edit2 size={13} /></button>
                 <button className="icon-button" title="Remove" onClick={() => setRemoveTarget({ id: v.id, name: v.name })}><Trash2 size={13} /></button>
-              </div>
+              </div>}
             </li>
           ))}
         </ul>
       )}
-      <ConfirmDialog
+      {canManage && <ConfirmDialog
         open={removeTarget !== null}
         title="Remove vaccine"
         message={`Remove "${removeTarget?.name}" from the vaccine list?`}
@@ -308,7 +309,7 @@ function VaccineManager() {
         busy={removing}
         onConfirm={() => removeTarget && remove(removeTarget.id)}
         onCancel={() => setRemoveTarget(null)}
-      />
+      />}
     </div>
   );
 }

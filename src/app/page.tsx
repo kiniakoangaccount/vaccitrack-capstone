@@ -46,10 +46,10 @@ import { queueVaccinationReminders } from "@/app/_features/notifications/reminde
 import { updatePoundStatus, type PoundStatus } from "@/app/_features/animals/pound-actions";
 import { SmsComposer } from "@/app/_components/workspace/SmsComposer";
 import AnimalFilterBuilder from "@/app/_components/workspace/AnimalFilterBuilder";
-import AutomaticSchedulePanel from "@/app/_components/workspace/AutomaticSchedulePanel";
 import { getTeamMembers, type TeamMember } from "@/app/_features/team/team-actions";
-import { getFeedbackList, updateFeedbackStatus, type FeedbackItem } from "@/app/_features/feedback/feedback-actions";
-import { createAppointment, getAppointments, updateAppointmentStatus, type AppointmentItem, type AppointmentStatus } from "@/app/_features/appointments/appointment-actions";
+import { getFeedbackList, type FeedbackItem } from "@/app/_features/feedback/feedback-actions";
+import { getAppointments, type AppointmentItem } from "@/app/_features/appointments/appointment-actions";
+import { getOwnProfilePictureUrl } from "@/app/_features/profile/profile-actions";
 import LocationSearch from "@/app/_components/maps/LocationSearch";
 import PurokSuggestionSearch from "@/app/_components/maps/PurokSuggestionSearch";
 import { isWithinEstefaniaSearchArea, purokOptions, getAnimalStatus, getVaccinationDueDate } from "@/lib/map-data";
@@ -62,8 +62,6 @@ import type { VaccinationHistoryRow } from "@/app/_components/animals/AnimalDeta
 import ConfirmDialog from "@/app/_components/shared/ConfirmDialog";
 import SkeletonBlock from "@/app/_components/shared/Skeleton";
 import WorkspaceLoadingScreen from "@/app/_components/shared/WorkspaceLoadingScreen";
-import CreateUserAccountForm from "@/app/_components/workspace/CreateUserAccountForm";
-import { createStaffManagedAccount } from "@/app/_features/auth/user-account-actions";
 import { loadAnimalRecords, loadRiskPurokNames } from "@/app/_features/workspace/workspace-data";
 import {
   ageGroupLabel,
@@ -203,10 +201,11 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [loadError, setLoadError] = useState("");
-  const [authUser, setAuthUser] = useState<{ id: string; fullName: string; role: string; status: AccountStatus } | null>(null);
+  const [authUser, setAuthUser] = useState<{ id: string; fullName: string; role: string; status: AccountStatus; profilePictureUrl: string | null } | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [authError, setAuthError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
+  const [profilePictureError, setProfilePictureError] = useState("");
   const [authMode, setAuthMode] = useState<"landing" | "signin" | "register" | "forgot">(initialAuthMode);
   const [isPageTransitioning, setIsPageTransitioning] = useState(false);
   const [registrationSent, setRegistrationSent] = useState(false);
@@ -237,9 +236,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
   const [feedbackItems, setFeedbackItems] = useState<FeedbackItem[]>([]);
   const [feedbackListError, setFeedbackListError] = useState("");
   const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
-  const [appointmentForm, setAppointmentForm] = useState({ animalId: "", assignedTo: "", scheduledDate: "", notes: "" });
   const [appointmentError, setAppointmentError] = useState("");
-  const [appointmentBusy, setAppointmentBusy] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const notificationBellRef = useRef<HTMLButtonElement | null>(null);
@@ -291,6 +288,8 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
   // sidebar and actions do not flicker or disappear, then correct once the
   // real role arrives.
   const userRole: string = authUser?.role ?? (authUser ? "staff" : supabaseConfigured ? "viewer" : "staff");
+  const authUserId = authUser?.id;
+  const authUserRole = authUser?.role;
   const isViewer = userRole === "viewer";
   const isClient = userRole === "client";
   const isStaff = userRole === "staff";
@@ -370,7 +369,8 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
         setAuthChecked(true);
         return;
       }
-      setAuthUser({ id: user.id, fullName: profile?.full_name ?? "VacciTrack user", role: resolvedRole, status });
+      if (!mounted) return;
+      setAuthUser({ id: user.id, fullName: profile?.full_name ?? "VacciTrack user", role: resolvedRole, status, profilePictureUrl: null });
       setAuthChecked(true);
       setNotifications((notificationRows ?? []) as UserNotification[]);
 
@@ -394,6 +394,26 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
       mounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!authUserId || (authUserRole !== "client" && authUserRole !== "staff")) return;
+    let active = true;
+    void getOwnProfilePictureUrl()
+      .then((picture) => {
+        if (!active) return;
+        if (picture.error) {
+          setProfilePictureError(picture.error);
+          return;
+        }
+        setProfilePictureError("");
+        const profilePictureUrl = picture.url ?? null;
+        setAuthUser((current) => current?.id === authUserId ? { ...current, profilePictureUrl } : current);
+      })
+      .catch((error: unknown) => {
+        if (active) setProfilePictureError(error instanceof Error ? error.message : "Could not load your profile picture.");
+      });
+    return () => { active = false; };
+  }, [authUserId, authUserRole]);
 
   // Keep the registry, risk analysis, and reports on the same live animal
   // snapshot. Realtime changes refresh immediately; polling covers missed
@@ -777,9 +797,6 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
     highRiskPuroks: riskRows.filter((row) => row.risk === "HIGH").length,
   }), [animalRecords, riskRows]);
 
-  const scheduledAnimalIds = useMemo(() => new Set(appointments.filter((appointment) => appointment.status === "Scheduled").map((appointment) => appointment.animalId)), [appointments]);
-  const schedulableAnimals = useMemo(() => animalRecords.filter((animal) => (animal.status === "Expired" || animal.status === "Due soon") && !scheduledAnimalIds.has(Number(animal.id))), [animalRecords, scheduledAnimalIds]);
-
   const vaccineOptions = useMemo(() => {
     const extra = customVaccines.filter((custom) => !VACCINE_DATA.some((vaccine) => vaccine.name.toLowerCase() === custom.name.toLowerCase()));
     return [...VACCINE_DATA, ...extra];
@@ -1073,43 +1090,6 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
     }
   }
 
-  async function changeFeedbackStatus(id: number, status: "New" | "Reviewed" | "Resolved") {
-    setFeedbackItems((current) => current.map((item) => (item.id === id ? { ...item, status } : item)));
-    const { error } = await updateFeedbackStatus(id, status);
-    if (error) setFeedbackListError(error);
-  }
-
-  async function submitAppointment(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setAppointmentError("");
-    if (!appointmentForm.animalId || !appointmentForm.assignedTo || !appointmentForm.scheduledDate) return;
-
-    setAppointmentBusy(true);
-    try {
-      const { error } = await createAppointment({
-        animalId: Number(appointmentForm.animalId),
-        assignedTo: appointmentForm.assignedTo,
-        scheduledDate: appointmentForm.scheduledDate,
-        notes: appointmentForm.notes.trim() || undefined,
-      });
-      if (error) {
-        setAppointmentError(error);
-        return;
-      }
-      setAppointmentForm({ animalId: "", assignedTo: "", scheduledDate: "", notes: "" });
-      const result = await getAppointments();
-      if (result.items) setAppointments(result.items);
-    } finally {
-      setAppointmentBusy(false);
-    }
-  }
-
-  async function changeAppointmentStatus(id: number, status: AppointmentStatus) {
-    setAppointments((current) => current.map((item) => (item.id === id ? { ...item, status } : item)));
-    const { error } = await updateAppointmentStatus(id, status);
-    if (error) setAppointmentError(error);
-  }
-
   async function handleExportCsv() {
     setIsExporting(true);
     try {
@@ -1358,7 +1338,32 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
       {showMobileNav && <div className="sidebar-backdrop" onClick={() => setShowMobileNav(false)} />}
 
       <section className="content-area">
-        <header className="topbar"><button className="icon-button mobile-nav-toggle" aria-label="Open navigation" onClick={() => setShowMobileNav(true)}><Menu size={20} /></button><div className="crumb">Operations <span>/</span> {activeTab}</div><div className="top-actions">{authUser && <button ref={notificationBellRef} className="icon-button" aria-label="Notifications" aria-expanded={showNotifications} onClick={() => { setShowNotifications((current) => !current); setShowAccountMenu(false); }}><Bell size={18} />{notifications.length > 0 && <span className="notification-dot" />}</button>}<div className="profile-menu-wrap"><button className="profile-button" aria-haspopup="menu" aria-expanded={showAccountMenu} onClick={() => { if (authUser) { setShowAccountMenu((current) => !current); setShowNotifications(false); } else { setActiveTab("Feedback"); } }}><CircleUserRound size={20} /> <span>{authUser ? authUser.fullName.slice(0, 2).toUpperCase() : "MC"}</span></button>{showAccountMenu && authUser && <div className="account-menu" role="menu"><button role="menuitem" onClick={() => router.push("/profile")}><CircleUserRound size={15} /> Manage my account</button><button role="menuitem" onClick={() => router.push("/settings")}><ShieldCheck size={15} /> Settings</button><button role="menuitem" onClick={signOut}><X size={15} /> Sign out</button></div>}</div></div>{showNotifications && authUser && <div ref={notificationPanelRef} className="notification-panel"><div className="notification-panel-head"><strong>Notifications</strong><button onClick={() => void readAllNotifications()}>Mark all read</button></div>{notifications.length === 0 ? <p className="notification-empty">You are all caught up.</p> : notifications.map((notification) => <button className="notification-item" key={notification.id} onClick={() => openNotification(notification)}><span className={`notification-icon ${notification.type === "danger" ? "danger" : ""}`}><Bell size={15} /></span><span><strong>{notification.title}</strong><small>{notification.message}</small></span></button>)}<Link className="notification-view-all" href="/notifications" onClick={() => setShowNotifications(false)}>View all notifications <ArrowRight size={15} /></Link></div>}</header>
+        <header className="topbar">
+          <button className="icon-button mobile-nav-toggle" aria-label="Open navigation" onClick={() => setShowMobileNav(true)}><Menu size={20} /></button>
+          <div className="crumb">Operations <span>/</span> {activeTab}</div>
+          <div className="top-actions">
+            {authUser && <button ref={notificationBellRef} className="icon-button" aria-label="Notifications" aria-expanded={showNotifications} onClick={() => { setShowNotifications((current) => !current); setShowAccountMenu(false); }}><Bell size={18} />{notifications.length > 0 && <span className="notification-dot" />}</button>}
+            <div className="profile-menu-wrap">
+              <button className="profile-button" aria-haspopup="menu" aria-expanded={showAccountMenu} onClick={() => { if (authUser) { setShowAccountMenu((current) => !current); setShowNotifications(false); } else { setActiveTab("Feedback"); } }}>
+                {authUser?.profilePictureUrl
+                  ? <img className="profile-button-image" src={authUser.profilePictureUrl} alt="" />
+                  : <CircleUserRound size={20} />}
+                <span>{authUser ? authUser.fullName.slice(0, 2).toUpperCase() : "MC"}</span>
+              </button>
+              {profilePictureError && <span className="profile-picture-error" role="alert">{profilePictureError}</span>}
+              {showAccountMenu && authUser && <div className="account-menu" role="menu">
+                <button role="menuitem" onClick={() => router.push("/profile")}><CircleUserRound size={15} /> Manage my account</button>
+                <button role="menuitem" onClick={() => router.push("/settings")}><ShieldCheck size={15} /> Settings</button>
+                <button role="menuitem" onClick={signOut}><X size={15} /> Sign out</button>
+              </div>}
+            </div>
+          </div>
+          {showNotifications && authUser && <div ref={notificationPanelRef} className="notification-panel">
+            <div className="notification-panel-head"><strong>Notifications</strong><button onClick={() => void readAllNotifications()}>Mark all read</button></div>
+            {notifications.length === 0 ? <p className="notification-empty">You are all caught up.</p> : notifications.map((notification) => <button className="notification-item" key={notification.id} onClick={() => openNotification(notification)}><span className={`notification-icon ${notification.type === "danger" ? "danger" : ""}`}><Bell size={15} /></span><span><strong>{notification.title}</strong><small>{notification.message}</small></span></button>)}
+            <Link className="notification-view-all" href="/notifications" onClick={() => setShowNotifications(false)}>View all notifications <ArrowRight size={15} /></Link>
+          </div>}
+        </header>
         <div className="page-content workspace-page-enter" key={activeTab}>
           <div className="page-heading"><div><p className="eyebrow">{formatTodayLabel()}</p><h1>{activeTab === "Overview" ? `${getTimeGreeting()}, ${authUser?.fullName.split(" ")[0] ?? "Maria"}.` : activeTab}</h1><p className="heading-sub">{activeTab === "Overview" ? "Here is what needs your attention across the barangay." : "Barangay Estefania animal health operations"}</p></div></div>
 
@@ -1383,7 +1388,11 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
               )}
             </div>)}
             {activeTab === "Planning" && (isStaff ? <div className="module-content"><div className="module-intro"><div><p className="eyebrow">PROGRAM PLANNING</p><h2>Vaccination plan</h2><p>Prioritize expired vaccinations and upcoming vaccination drives.</p></div><span className="module-chip"><CalendarDays size={14} /> 90-day scheduling window</span></div><div className="registry-filter-controls planning-location-filter"><LocationSearch label="Location" value={planningLocation} options={riskPurokNames} allLabel="All locations" placeholder="Search locations..." onChange={setPlanningLocation} /></div><div className="planning-grid"><div className="planning-list"><h3>Needs immediate action</h3>{planningAnimals.filter((animal) => animal.status === "Expired").map((animal) => <div className="planning-row" key={`overdue-${animal.id}`}><span className="planning-icon danger"><Bell size={15} /></span><span><strong>{animal.name}</strong><small>{animal.owner} · {animal.purok}</small></span><em>{animal.nextDue}</em></div>)}{planningAnimals.filter((animal) => animal.status === "Expired").length === 0 && <p className="module-muted"><CheckCircle2 size={16} /> No expired vaccinations.</p>}</div><div className="planning-list"><h3>Vaccinations due within 90 days</h3>{planningAnimals.filter((animal) => animal.status !== "Expired").map((animal) => <div className="planning-row" key={`due-${animal.id}`}><span className="planning-icon warn"><CalendarDays size={15} /></span><span><strong>{animal.name}</strong><small>{animal.owner} · {animal.purok}</small></span><em>{animal.nextDue}</em></div>)}</div></div></div> : <RoleBlocked role={userRole} message="Vaccination planning is only available for staff accounts." />)}
-            {activeTab === "Appointments" && (isStaff ? <div className="module-content"><div className="module-intro"><div><p className="eyebrow">CLINIC WORKFLOW</p><h2>{isStaff ? "Vaccination appointments" : "Vaccination appointments"}</h2><p>{isStaff ? "Schedule upcoming vaccination visits and assign them to active Staff members." : "View vaccination visits scheduled for Staff. You can update appointment status."}</p></div></div>{isStaff && <AutomaticSchedulePanel onCreated={async () => { const result = await getAppointments(); if (result.items) setAppointments(result.items); }} />}{isStaff && <h3 className="manual-appointment-heading">Schedule one appointment</h3>}{isStaff && <form className="feedback-form" onSubmit={submitAppointment}><label>Animal<select required value={appointmentForm.animalId} onChange={(event) => setAppointmentForm({ ...appointmentForm, animalId: event.target.value })}><option value="">Select an animal needing vaccination</option>{schedulableAnimals.map((animal) => <option key={animal.id} value={animal.id}>{animal.name} — {animal.owner} ({animal.purok})</option>)}</select></label><label>Assign to<select required value={appointmentForm.assignedTo} onChange={(event) => setAppointmentForm({ ...appointmentForm, assignedTo: event.target.value })}><option value="">Select staff</option>{teamMembers.filter((member) => member.status === "active" && (member.role === "staff")).map((member) => <option key={member.id} value={member.id}>{member.fullName} ({member.role})</option>)}</select></label><label>Scheduled date<input required type="date" min={todayLocalIso()} value={appointmentForm.scheduledDate} onChange={(event) => setAppointmentForm({ ...appointmentForm, scheduledDate: event.target.value })} /></label><label>Notes <small>(optional)</small><textarea rows={3} value={appointmentForm.notes} onChange={(event) => setAppointmentForm({ ...appointmentForm, notes: event.target.value })} /></label>{appointmentError && <p className="form-error">{appointmentError}</p>}<button className="primary-button" type="submit" disabled={appointmentBusy} data-loading={appointmentBusy ? "true" : undefined} aria-busy={appointmentBusy}><CalendarClock size={16} /> {appointmentBusy ? "Scheduling..." : "Schedule appointment"}</button></form>}<div className="table-wrap module-table"><table><thead><tr><th>Animal</th><th>Owner</th><th>Assigned to</th><th>Scheduled date</th><th>Status</th></tr></thead><tbody>{appointments.map((appointment) => <tr key={`appt-${appointment.id}`}><td>{appointment.animalName}</td><td>{appointment.ownerName}</td><td>{appointment.assignedName}</td><td>{formatVaccineDate(appointment.scheduledDate)}</td><td>{isStaff ? <select className="pound-status-select" value={appointment.status} onChange={(event) => void changeAppointmentStatus(appointment.id, event.target.value as AppointmentStatus)}><option>Scheduled</option><option>Completed</option><option>Missed</option><option>Cancelled</option></select> : <span className={`status ${appointment.status === "Completed" ? "status-good" : appointment.status === "Missed" ? "status-danger" : appointment.status === "Cancelled" ? "status-neutral" : "status-warn"}`}><i />{appointment.status}</span>}</td></tr>)}</tbody></table>{appointments.length === 0 && <div className="empty-state">{isStaff ? "No appointments scheduled yet." : "No appointments scheduled yet."}</div>}</div></div> : <RoleBlocked role={userRole} message="Appointments are only available for staff accounts." />)}
+            {activeTab === "Appointments" && (isStaff ? <div className="module-content">
+              <div className="module-intro"><div><p className="eyebrow">CLINIC WORKFLOW</p><h2>Vaccination appointments</h2><p>Appointments are read-only for Staff. Contact the LGU account to schedule, update, or remove one.</p></div></div>
+              {appointmentError && <p className="form-error" role="alert">{appointmentError}</p>}
+              <div className="table-wrap module-table"><table><thead><tr><th>Animal</th><th>Owner</th><th>Assigned to</th><th>Scheduled date</th><th>Status</th></tr></thead><tbody>{appointments.map((appointment) => <tr key={`appt-${appointment.id}`}><td>{appointment.animalName}</td><td>{appointment.ownerName}</td><td>{appointment.assignedName}</td><td>{formatVaccineDate(appointment.scheduledDate)}</td><td><span className={`status ${appointment.status === "Completed" ? "status-good" : appointment.status === "Missed" ? "status-danger" : appointment.status === "Cancelled" ? "status-neutral" : "status-warn"}`}><i />{appointment.status}</span></td></tr>)}</tbody></table>{appointments.length === 0 && <div className="empty-state">No appointments scheduled yet.</div>}</div>
+            </div> : <RoleBlocked role={userRole} message="Appointments are only available for staff accounts." />)}
             {activeTab === "Reports" && (isStaff ? (
               <div className="module-content report-module">
                 <div className="module-intro">
@@ -1535,9 +1544,9 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
               <div className="map-legend" role="list" aria-label="Vaccination status legend"><span role="listitem"><i className="map-status-dot vaccinated" /> Vaccinated</span><span role="listitem"><i className="map-status-dot expiring" /> Expiring soon</span><span role="listitem"><i className="map-status-dot overdue" /> Expired</span><span role="listitem"><i className="map-status-dot unvaccinated" /> Unvaccinated</span></div>
             </div> : <RoleBlocked role={userRole} message="Coverage map is only available for staff accounts." />)}
             {activeTab === "Pound" && (isStaff ? <div className="module-content"><div className="module-intro"><div><p className="eyebrow">STRAY &amp; POUND</p><h2>Stray dog directory</h2><p>Track impounded and stray animals through intake, observation, and outcome.</p></div><span className="module-chip"><HomeIcon size={14} /> {strayAnimals.length} strays</span></div><div className="pound-filters"><PurokSuggestionSearch ariaLabel="Search strays" placeholder="Search name, purok, or impound area..." value={poundQuery} options={riskPurokNames} onChange={setPoundQuery} /><select value={poundStatusFilter} onChange={(event) => setPoundStatusFilter(event.target.value as PoundStatus | "All")}><option value="All">All statuses</option>{POUND_STATUSES.map((status) => <option key={status} value={status}>{status}</option>)}</select></div>{poundError && <p className="form-error">{poundError}</p>}{strayAnimals.length === 0 ? <div className="empty-state">No stray animals match the current filters.</div> : <div className="table-wrap module-table"><table><thead><tr><th>Animal</th><th>Pet owner / contact</th><th>Pin area</th><th>Impound area</th><th>Last vaccinated</th><th>Next due</th><th>Status</th><th>Pound status</th></tr></thead><tbody>{strayAnimals.map((animal) => <tr key={`pound-${animal.id}`}><td><strong>{animal.name}</strong><small>{animal.species}</small></td><td>{animal.owner}<small>{animal.contact || "No contact"}</small></td><td>{animal.purok}</td><td>{animal.impoundArea || "—"}</td><td>{formatVaccineDate(animal.vaccineDate)}</td><td>{animal.nextDue}</td><td><span className={`status ${statusStyles[animal.status]}`}><i />{animal.status}</span></td><td><select className="pound-status-select" value={animal.poundStatus ?? "Under Observation"} onChange={(event) => changePoundStatus(animal.id, event.target.value as PoundStatus)}>{POUND_STATUSES.map((status) => <option key={status} value={status}>{status}</option>)}</select></td></tr>)}</tbody></table></div>}</div> : <RoleBlocked role={userRole} message="Stray and pound records are only available for staff accounts." />)}
-            {activeTab === "Feedback" && (isStaff ? <div className="module-content"><div className="module-intro"><div><p className="eyebrow">SUPPORT CHANNEL</p><h2>Client feedback</h2><p>Feedback submitted by clients for Staff review.</p></div></div>{feedbackListError && <p className="form-error">{feedbackListError}</p>}{feedbackItems.length === 0 ? <div className="empty-state">No feedback submitted yet.</div> : <div className="table-wrap module-table"><table><thead><tr><th>From</th><th>Category</th><th>Message</th><th>Received</th><th>Status</th></tr></thead><tbody>{feedbackItems.map((item) => <tr key={`feedback-${item.id}`}><td>{item.senderName}</td><td>{item.category}</td><td>{item.message}</td><td>{new Date(item.createdAt).toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric" })}</td><td><select className="pound-status-select" value={item.status} onChange={(event) => void changeFeedbackStatus(item.id, event.target.value as "New" | "Reviewed" | "Resolved")}><option>New</option><option>Reviewed</option><option>Resolved</option></select></td></tr>)}</tbody></table></div>}</div> : isClient ? <div className="module-content"><div className="module-intro"><div><p className="eyebrow">SUPPORT CHANNEL</p><h2>Feedback and suggestions</h2><p>Send notes to the barangay animal health team.</p></div></div>{feedbackSent ? <div className="feedback-success"><CheckCircle2 size={22} /><div><strong>Feedback submitted</strong><p>Thank you. Your message has been recorded for review.</p></div><button className="secondary-button" onClick={() => setFeedbackSent(false)}>Send another</button></div> : <form className="feedback-form" onSubmit={submitFeedback}><label>Category<select value={feedbackCategory} onChange={(event) => setFeedbackCategory(event.target.value)}><option>Suggestion</option><option>Complaint</option><option>Compliment</option></select></label><label>Message<textarea required rows={5} placeholder="Tell us how to improve our service." value={feedbackMessage} onChange={(event) => setFeedbackMessage(event.target.value)} /></label><button className="primary-button" type="submit" disabled={feedbackBusy} data-loading={feedbackBusy ? "true" : undefined} aria-busy={feedbackBusy}><MessageSquare size={16} /> {feedbackBusy ? "Submitting..." : "Submit feedback"}</button></form>}</div> : <RoleBlocked role={userRole} message="Feedback is only available for client and staff accounts." />)}
+            {activeTab === "Feedback" && (isStaff ? <div className="module-content"><div className="module-intro"><div><p className="eyebrow">SUPPORT CHANNEL</p><h2>Client feedback</h2><p>Staff can read feedback; the LGU account manages its status and deletion.</p></div></div>{feedbackListError && <p className="form-error">{feedbackListError}</p>}{feedbackItems.length === 0 ? <div className="empty-state">No feedback submitted yet.</div> : <div className="table-wrap module-table"><table><thead><tr><th>From</th><th>Category</th><th>Message</th><th>Received</th><th>Status</th></tr></thead><tbody>{feedbackItems.map((item) => <tr key={`feedback-${item.id}`}><td>{item.senderName}</td><td>{item.category}</td><td>{item.message}</td><td>{new Date(item.createdAt).toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric" })}</td><td><span>{item.status}</span></td></tr>)}</tbody></table></div>}</div> : isClient ? <div className="module-content"><div className="module-intro"><div><p className="eyebrow">SUPPORT CHANNEL</p><h2>Feedback and suggestions</h2><p>Send notes to the barangay animal health team.</p></div></div>{feedbackSent ? <div className="feedback-success"><CheckCircle2 size={22} /><div><strong>Feedback submitted</strong><p>Thank you. Your message has been recorded for review.</p></div><button className="secondary-button" onClick={() => setFeedbackSent(false)}>Send another</button></div> : <form className="feedback-form" onSubmit={submitFeedback}><label>Category<select value={feedbackCategory} onChange={(event) => setFeedbackCategory(event.target.value)}><option>Suggestion</option><option>Complaint</option><option>Compliment</option></select></label><label>Message<textarea required rows={5} placeholder="Tell us how to improve our service." value={feedbackMessage} onChange={(event) => setFeedbackMessage(event.target.value)} /></label><button className="primary-button" type="submit" disabled={feedbackBusy} data-loading={feedbackBusy ? "true" : undefined} aria-busy={feedbackBusy}><MessageSquare size={16} /> {feedbackBusy ? "Submitting..." : "Submit feedback"}</button></form>}</div> : <RoleBlocked role={userRole} message="Feedback is only available for client and staff accounts." />)}
             {activeTab === "Team" && (isStaff ? <div className="module-content">
-              <div className="module-intro"><div><p className="eyebrow">MANAGEMENT</p><h2>Team members</h2><p>Staff access for the Barangay Estefania health team.</p></div>{isStaff && <CreateUserAccountForm createAccount={createStaffManagedAccount} />}</div>
+              <div className="module-intro"><div><p className="eyebrow">TEAM DIRECTORY</p><h2>Team members</h2><p>Staff can view team accounts. The LGU account manages user accounts and invitations.</p></div></div>
               <div className="team-list">{teamMembers.length === 0 ? <div className="empty-state">No staff accounts found.</div> : teamMembers.map((member) => <div className="team-row" key={member.id}><span className={`avatar${member.id === authUser?.id ? "" : " team-muted"}`}>{member.fullName.slice(0, 2).toUpperCase()}</span><span><strong>{member.fullName}{member.id === authUser?.id ? " (you)" : ""}</strong><small>{member.username ? `@${member.username}` : member.status}</small></span><em>{member.role}</em></div>)}</div>
             </div> : <RoleBlocked role={userRole} message="Team members view is only available for staff accounts." />)}
             {activeTab === "SMS" && (isStaff ? <div className="module-content"><div className="module-intro"><div><p className="eyebrow">CLIENT COMMUNICATION</p><h2>SMS messaging</h2><p>Send a custom Semaphore SMS to one active client or clients with vaccinations due in 7 days.</p></div></div><SmsComposer /></div> : <RoleBlocked role={userRole} message="SMS messaging is only available for staff accounts." />)}

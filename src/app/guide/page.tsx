@@ -28,7 +28,7 @@ export default function UserGuidePage() {
         <span className="guide-eyebrow"><BookOpen size={15} /> PUBLIC USER GUIDE</span>
         <h1>Using VacciTrack</h1>
         <p>Quick instructions for animal records, vaccination status, appointments, reports, and notifications.</p>
-        <span className="guide-updated">For clients and Barangay Estefania animal health staff</span>
+        <span className="guide-updated">For clients, Staff, and the LGU account</span>
       </section>
 
       <div className="guide-layout">
@@ -56,9 +56,9 @@ export default function UserGuidePage() {
             <div><h2>What each role can do</h2>
               <div className="guide-role-list">
                 <div><strong>Client</strong><p>View your own animal records, submit animal information, review vaccination details, receive notices, and send feedback.</p></div>
-                <div><strong>Staff</strong><p>Use the shared staff work areas, manage animal and purok records, view the full team, send reminders and SMS, and schedule or update appointments for any active Staff member.</p></div>
+                <div><strong>Staff</strong><p>Manage animal records and vaccination history, view appointments, team accounts, feedback, purok and vaccine lists, and send reminders or SMS. Appointments, reference lists, user accounts, invitations, and feedback status are managed by the LGU account.</p></div>
                 <div><strong>Viewer</strong><p>View limited overview information and submit feedback.</p></div>
-                <div><strong>LGU account</strong><p>Use the separate LGU Portal to manage accounts and approvals, create Staff invitations, view system audit logs, send messages, and manage map and purok data. It has separate credentials from staff accounts.</p></div>
+                <div><strong>LGU account</strong><p>Sign in to the separate LGU Portal at <code>/lgu</code> to manage accounts and approvals, invitations, appointments, purok and vaccine lists, and feedback. The LGU account can also view audit logs, send messages, and manage map data. It has separate credentials from Staff accounts.</p></div>
               </div>
             </div>
           </section>
@@ -89,7 +89,7 @@ export default function UserGuidePage() {
             <span className="guide-step"><CalendarClock size={18} /></span>
             <div><h2>Planning and appointments</h2>
               <p><strong>Vaccination Planning</strong> shows expired animals under immediate action and animals due from today through the next 90 days in the upcoming list. Use the purok search to focus on a location.</p>
-              <p><strong>Staff can schedule and update appointments.</strong> Open Appointments, select an animal that is due soon or expired, assign an active Staff member, and set a date. Staff can view all appointments and update their status: Scheduled, Completed, Missed, or Cancelled.</p>
+              <p><strong>Staff can view appointments.</strong> The LGU account creates, edits, and removes appointments, assigns active Staff members, sets dates, and changes status (Scheduled, Completed, Missed, or Cancelled). Ask the LGU account to make an appointment change.</p>
             </div>
           </section>
 
@@ -130,8 +130,8 @@ export default function UserGuidePage() {
           <section className="guide-section" id="account-settings">
             <span className="guide-step">09</span>
             <div><h2>Profile and settings</h2>
-              <p>Use the account menu to open your profile or settings. Profile controls include personal details, notification language and SMS preference, plus username or password changes using a verification code.</p>
-              <p>Settings contains shared purok and vaccine lookup lists. Purok management in the main workspace is available to Staff accounts.</p>
+              <p>Use the account menu to open your profile or settings. Active Client and Staff accounts can upload a JPEG, PNG, or WebP profile picture up to 5 MB. The LGU account can upload its picture from the LGU dashboard. Viewer accounts cannot add a picture.</p>
+              <p>Profile controls also include personal details, notification language and SMS preference, plus username or password changes using a verification code. The Settings page shows the shared purok and vaccine lists as read-only; the LGU account manages them in the LGU Portal.</p>
             </div>
           </section>
 

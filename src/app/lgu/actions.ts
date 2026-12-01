@@ -65,17 +65,17 @@ export async function lguLogin(formData: FormData): Promise<{ error: string } | 
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
-    path: "/vaccitrack_super_hidden_admin",
+    path: "/lgu",
     maxAge: SESSION_MAX_AGE,
   });
 
-  redirect("/vaccitrack_super_hidden_admin/dashboard");
+  redirect("/lgu/dashboard");
 }
 
 export async function lguLogout(): Promise<never> {
   const cookieStore = await cookies();
   cookieStore.delete(SESSION_COOKIE);
-  redirect("/vaccitrack_super_hidden_admin");
+  redirect("/lgu");
 }
 
 export async function getLguSession(): Promise<{ username: string } | null> {

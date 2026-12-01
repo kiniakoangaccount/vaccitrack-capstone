@@ -7,6 +7,7 @@ import { insertInAppNotifications, type InAppNotification } from "@/lib/in-app-n
 import { getManilaDateIso, todayLocalIso } from "@/lib/dates";
 import { getVaccinationDueDate } from "@/lib/map-data";
 import { createHash } from "node:crypto";
+import { getLguSession } from "@/app/lgu/actions";
 
 export type AppointmentStatus = "Scheduled" | "Completed" | "Cancelled" | "Missed";
 
@@ -53,19 +54,30 @@ export type AutomaticSchedulePreview = {
   snapshotToken: string;
 };
 
-async function requireStaff() {
+async function requireAppointmentReader() {
   const db = createAdminClient();
   if (!db) return { error: "Service unavailable." } as const;
+
+  const lguSession = await getLguSession();
+  if (lguSession) return { db, userId: null } as const;
 
   const { user, error: authError } = await getAuthenticatedUser();
   if (!user) return { error: authError ?? "You must be signed in." } as const;
 
   const { data: caller } = await db.from("profiles").select("role").eq("id", user.id).maybeSingle();
   if (!caller || caller.role !== "staff") {
-    return { error: "Only staff accounts can manage appointments." } as const;
+    return { error: "Only Staff or LGU accounts can view appointments." } as const;
   }
 
   return { db, userId: user.id } as const;
+}
+
+async function requireLguAppointmentManager() {
+  const db = createAdminClient();
+  if (!db) return { error: "Service unavailable." } as const;
+  const session = await getLguSession();
+  if (!session) return { error: "Only the LGU account can manage appointments." } as const;
+  return { db, username: session.username } as const;
 }
 
 function formatAppointmentDate(date: string) {
@@ -177,7 +189,7 @@ async function buildAutomaticSchedule(
 }
 
 export async function previewAutomaticAppointmentSchedule(options: AutomaticScheduleOptions): Promise<{ preview?: AutomaticSchedulePreview; error?: string }> {
-  const result = await requireStaff();
+  const result = await requireLguAppointmentManager();
   if ("error" in result) return { error: result.error };
   const built = await buildAutomaticSchedule(result.db, options);
   if ("error" in built) return { error: built.error };
@@ -189,9 +201,9 @@ export async function confirmAutomaticAppointmentSchedule(
   submittedDrafts: AutomaticAppointmentDraft[],
   snapshotToken: string,
 ): Promise<{ createdCount?: number; error?: string }> {
-  const result = await requireStaff();
+  const result = await requireLguAppointmentManager();
   if ("error" in result) return { error: result.error };
-  const { db, userId } = result;
+  const { db, username } = result;
   const built = await buildAutomaticSchedule(db, options);
   if ("error" in built) return { error: built.error };
   const current = built.preview;
@@ -225,7 +237,7 @@ export async function confirmAutomaticAppointmentSchedule(
     assigned_to: draft.assignedTo,
     scheduled_date: draft.scheduledDate,
     notes: `Automatically scheduled for vaccination; due date ${draft.dueDate}.`,
-    created_by: userId,
+    created_by: null,
   }));
   const { data: created, error: insertError } = await db.from("appointments").insert(appointmentRows)
     .select("id, animal_id, assigned_to, scheduled_date, created_at");
@@ -256,7 +268,7 @@ export async function confirmAutomaticAppointmentSchedule(
       dedupe_key: `appointment:${eventKey}:assignee`,
     });
     for (const member of staff ?? []) {
-      if (member.id === userId || member.id === animal?.user_id || member.id === appointment.assigned_to) continue;
+      if (member.id === animal?.user_id || member.id === appointment.assigned_to) continue;
       notificationRows.push({
         user_id: member.id,
         title: "New vaccination appointment",
@@ -270,7 +282,7 @@ export async function confirmAutomaticAppointmentSchedule(
     const { error: notificationError } = await db.from("notifications").insert(notificationRows);
     if (notificationError) console.error("Could not save automatic appointment notifications:", notificationError.message);
   }
-  await logAudit(db, { userId, action: "INSERT", tableName: "appointments", notes: `Automatically scheduled ${created?.length ?? 0} vaccination appointments from ${options.startDate} to ${current.endDate}.` });
+  await logAudit(db, { userId: null, action: "INSERT", tableName: "appointments", notes: `LGU "${username}" automatically scheduled ${created?.length ?? 0} vaccination appointments from ${options.startDate} to ${current.endDate}.` });
   return { createdCount: created?.length ?? 0 };
 }
 
@@ -281,7 +293,7 @@ async function notifyAppointmentParticipants(
     animalName: string;
     ownerId: string | null;
     assignedTo: string;
-    actorId: string;
+    actorId: string | null;
     scheduledDate: string;
     status: AppointmentStatus;
     updatedAt: string;
@@ -341,11 +353,9 @@ async function notifyAppointmentParticipants(
   if (errors.length) console.error("Could not save appointment notifications:", errors.join("; "));
 }
 
-// Staff schedule vaccination visits for animals and assign them to staff
-// to a specific staff member, so follow-up work is tracked instead of only
-// living in the derived Expired/Due-soon lists on the Planning tab.
+// Staff can read appointments; only the separate LGU portal can manage them.
 export async function getAppointments(): Promise<{ items?: AppointmentItem[]; error?: string }> {
-  const result = await requireStaff();
+  const result = await requireAppointmentReader();
   if ("error" in result) return { error: result.error };
   const { db } = result;
 
@@ -391,11 +401,12 @@ export async function createAppointment(payload: {
   scheduledDate: string;
   notes?: string;
 }): Promise<{ error?: string; id?: number }> {
-  const result = await requireStaff();
+  const result = await requireLguAppointmentManager();
   if ("error" in result) return { error: result.error };
-  const { db, userId } = result;
+  const { db, username } = result;
 
-  if (payload.scheduledDate < todayLocalIso()) return { error: "Appointment date cannot be in the past." };
+  if (!isIsoDate(payload.scheduledDate) || payload.scheduledDate < todayLocalIso()) return { error: "Choose a valid appointment date of today or later." };
+  if (payload.notes && payload.notes.length > 1000) return { error: "Appointment notes cannot exceed 1,000 characters." };
 
   const { data: animal, error: animalError } = await db.from("animals")
     .select("id, name, user_id")
@@ -412,9 +423,10 @@ export async function createAppointment(payload: {
   if (existingScheduleError) return { error: existingScheduleError.message };
   if (existingSchedule?.length) return { error: "This animal already has an active scheduled appointment." };
 
-  const { data: assignee } = await db.from("profiles").select("role").eq("id", payload.assignedTo).maybeSingle();
-  if (!assignee || assignee.role !== "staff") {
-    return { error: "Appointments can only be assigned to Staff accounts." };
+  const { data: assignee, error: assigneeError } = await db.from("profiles").select("role, status").eq("id", payload.assignedTo).maybeSingle();
+  if (assigneeError) return { error: assigneeError.message };
+  if (!assignee || assignee.role !== "staff" || assignee.status !== "active") {
+    return { error: "Appointments can only be assigned to active Staff accounts." };
   }
 
   const { data, error } = await db
@@ -423,8 +435,8 @@ export async function createAppointment(payload: {
       animal_id: payload.animalId,
       assigned_to: payload.assignedTo,
       scheduled_date: payload.scheduledDate,
-      notes: payload.notes || null,
-      created_by: userId,
+      notes: payload.notes?.trim() || null,
+      created_by: null,
     })
     .select("id")
     .single();
@@ -435,7 +447,7 @@ export async function createAppointment(payload: {
     animalName: animal.name,
     ownerId: animal.user_id,
     assignedTo: payload.assignedTo,
-    actorId: userId,
+    actorId: null,
     scheduledDate: payload.scheduledDate,
     status: "Scheduled",
     updatedAt: `${payload.scheduledDate}:${data.id}`,
@@ -443,27 +455,42 @@ export async function createAppointment(payload: {
     created: true,
   });
 
-  await logAudit(db, { userId, action: "INSERT", tableName: "appointments", recordId: data.id, notes: `Appointment scheduled for ${payload.scheduledDate}.` });
+  await logAudit(db, { userId: null, action: "INSERT", tableName: "appointments", recordId: data.id, notes: `LGU "${username}" scheduled an appointment for ${payload.scheduledDate}.` });
 
   return { id: data.id };
 }
 
-export async function updateAppointmentStatus(id: number, status: AppointmentStatus, scheduledDate?: string): Promise<{ error?: string }> {
-  const result = await requireStaff();
+export async function updateAppointment(
+  id: number,
+  payload: { assignedTo: string; scheduledDate: string; status: AppointmentStatus; notes: string }
+): Promise<{ error?: string }> {
+  const result = await requireLguAppointmentManager();
   if ("error" in result) return { error: result.error };
-  const { db, userId } = result;
+  const { db, username } = result;
 
-  if (scheduledDate && scheduledDate < todayLocalIso()) return { error: "Appointment date cannot be in the past." };
+  if (!Number.isInteger(id) || id < 1) return { error: "Invalid appointment." };
+  if (!isIsoDate(payload.scheduledDate) || payload.scheduledDate < todayLocalIso()) return { error: "Choose a valid appointment date of today or later." };
+  if (!["Scheduled", "Completed", "Cancelled", "Missed"].includes(payload.status)) return { error: "Invalid appointment status." };
+  if (payload.notes.length > 1000) return { error: "Appointment notes cannot exceed 1,000 characters." };
 
   const { data: appointment, error: appointmentError } = await db.from("appointments")
-    .select("id, animal_id, assigned_to, scheduled_date, status")
+    .select("id, animal_id, assigned_to, scheduled_date, status, notes")
     .eq("id", id)
     .maybeSingle();
   if (appointmentError) return { error: appointmentError.message };
   if (!appointment) return { error: "Appointment not found." };
-  const nextDate = scheduledDate ?? appointment.scheduled_date;
-  const rescheduled = nextDate !== appointment.scheduled_date;
-  if (appointment.status === status && !rescheduled) return {};
+  const { data: assignee, error: assigneeError } = await db.from("profiles")
+    .select("role, status").eq("id", payload.assignedTo).maybeSingle();
+  if (assigneeError) return { error: assigneeError.message };
+  if (!assignee || assignee.role !== "staff" || assignee.status !== "active") {
+    return { error: "Appointments can only be assigned to active Staff accounts." };
+  }
+  if (payload.status === "Scheduled") {
+    const { data: conflicts, error: conflictError } = await db.from("appointments")
+      .select("id").eq("animal_id", appointment.animal_id).eq("status", "Scheduled").neq("id", id).limit(1);
+    if (conflictError) return { error: conflictError.message };
+    if (conflicts?.length) return { error: "This animal already has another active scheduled appointment." };
+  }
 
   const { data: animal, error: animalError } = await db.from("animals")
     .select("id, name, user_id")
@@ -471,8 +498,14 @@ export async function updateAppointmentStatus(id: number, status: AppointmentSta
     .maybeSingle();
   if (animalError) return { error: animalError.message };
 
+  const rescheduled = payload.scheduledDate !== appointment.scheduled_date;
   const { data: updated, error } = await db.from("appointments")
-    .update({ status, ...(rescheduled ? { scheduled_date: nextDate } : {}) })
+    .update({
+      status: payload.status,
+      scheduled_date: payload.scheduledDate,
+      assigned_to: payload.assignedTo,
+      notes: payload.notes.trim() || null,
+    })
     .eq("id", id)
     .select("updated_at")
     .single();
@@ -489,15 +522,50 @@ export async function updateAppointmentStatus(id: number, status: AppointmentSta
       appointmentId: id,
       animalName: animal.name,
       ownerId: animal.user_id,
-      assignedTo: appointment.assigned_to,
-      actorId: userId,
-      scheduledDate: nextDate,
-      status,
+      assignedTo: payload.assignedTo,
+      actorId: null,
+      scheduledDate: payload.scheduledDate,
+      status: payload.status,
       updatedAt: updated.updated_at,
       rescheduled,
       created: false,
     });
   }
-  await logAudit(db, { userId, action: "UPDATE", tableName: "appointments", recordId: id, notes: rescheduled ? `Appointment rescheduled to ${nextDate} and status changed to "${status}".` : `Appointment status changed to "${status}".` });
+  const assignmentChanged = appointment.assigned_to !== payload.assignedTo;
+  await logAudit(db, {
+    userId: null,
+    action: "UPDATE",
+    tableName: "appointments",
+    recordId: id,
+    notes: `LGU "${username}" updated appointment${rescheduled ? ` date to ${payload.scheduledDate}` : ""}${assignmentChanged ? " and reassigned Staff" : ""} with status "${payload.status}".`,
+  });
+  return {};
+}
+
+export async function deleteAppointment(id: number): Promise<{ error?: string }> {
+  const result = await requireLguAppointmentManager();
+  if ("error" in result) return { error: result.error };
+  const { db, username } = result;
+
+  if (!Number.isInteger(id) || id < 1) return { error: "Invalid appointment." };
+  const { data: appointment, error: loadError } = await db.from("appointments")
+    .select("id, scheduled_date").eq("id", id).maybeSingle();
+  if (loadError) return { error: loadError.message };
+  if (!appointment) return { error: "Appointment not found." };
+
+  const { error: deleteError } = await db.from("appointments").delete().eq("id", id);
+  if (deleteError) return { error: deleteError.message };
+
+  const { error: notificationError } = await db.from("notifications").update({ is_read: true })
+    .eq("is_read", false).like("dedupe_key", `appointment-reminder:${id}:%`);
+  if (notificationError) console.error("Could not clear deleted appointment reminders:", notificationError.message);
+
+  await logAudit(db, {
+    userId: null,
+    action: "DELETE",
+    tableName: "appointments",
+    recordId: id,
+    notes: `LGU "${username}" deleted an appointment scheduled for ${appointment.scheduled_date}.`,
+  });
   return {};
 }

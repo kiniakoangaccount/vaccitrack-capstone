@@ -45,6 +45,7 @@ create table if not exists public.profiles (
   username text,
   contact_number text,
   id_document_reference text,
+  profile_picture_path text,
   status public.account_status not null default 'active',
   preferred_language text not null default 'en',
   notify_sms boolean not null default true,
@@ -54,6 +55,7 @@ create table if not exists public.profiles (
 alter table public.profiles add column if not exists username text;
 alter table public.profiles add column if not exists contact_number text;
 alter table public.profiles add column if not exists id_document_reference text;
+alter table public.profiles add column if not exists profile_picture_path text;
 alter table public.profiles add column if not exists status public.account_status not null default 'active';
 alter table public.profiles add column if not exists preferred_language text not null default 'en';
 alter table public.profiles add column if not exists notify_sms boolean not null default true;
@@ -728,17 +730,14 @@ create policy "Users can read their own profile"
   on public.profiles for select to authenticated using (id = auth.uid());
 
 drop policy if exists "Users can update their own profile" on public.profiles;
-create policy "Users can update their own profile"
-  on public.profiles for update to authenticated
-  using (id = auth.uid())
-  with check (id = auth.uid());
+revoke update on public.profiles from authenticated;
 
 drop policy if exists "Admins can manage profiles" on public.profiles;
 drop policy if exists "Staff can manage profiles" on public.profiles;
-create policy "Staff can manage profiles"
-  on public.profiles for all to authenticated
-  using (public.is_staff())
-  with check (public.is_staff());
+drop policy if exists "Staff can read profiles" on public.profiles;
+create policy "Staff can read profiles"
+  on public.profiles for select to authenticated
+  using (public.is_staff());
 
 drop policy if exists "Authenticated users can read puroks" on public.puroks;
 create policy "Authenticated users can read puroks"
@@ -746,10 +745,6 @@ create policy "Authenticated users can read puroks"
 
 drop policy if exists "Staff can manage puroks" on public.puroks;
 drop policy if exists "Admins can manage puroks" on public.puroks;
-create policy "Staff can manage puroks"
-  on public.puroks for all to authenticated
-  using (public.is_staff())
-  with check (public.is_staff());
 
 drop policy if exists "Staff can read animals" on public.animals;
 create policy "Staff can read animals"
@@ -798,10 +793,7 @@ create policy "Authenticated users can read vaccines"
   on public.vaccines for select to authenticated using (true);
 
 drop policy if exists "Staff can manage vaccines" on public.vaccines;
-create policy "Staff can manage vaccines"
-  on public.vaccines for all to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'))
-  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'));
+drop policy if exists "Admins can manage vaccines" on public.vaccines;
 
 drop policy if exists "Staff can manage vaccination history" on public.vaccination_history;
 create policy "Staff can manage vaccination history"
@@ -820,10 +812,10 @@ create policy "Users can read own animal vaccination history"
 
 drop policy if exists "Staff can manage appointments" on public.appointments;
 drop policy if exists "Admins can manage appointments" on public.appointments;
-create policy "Staff can manage appointments"
-  on public.appointments for all to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'))
-  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'));
+drop policy if exists "Staff can read appointments" on public.appointments;
+create policy "Staff can read appointments"
+  on public.appointments for select to authenticated
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'));
 
 drop policy if exists "Assigned BHW can view appointments" on public.appointments;
 
@@ -836,7 +828,7 @@ create policy "Users can read own animal appointments"
       and animals.user_id = auth.uid()
   ));
 
--- Only clients send feedback; Staff receive and manage it.
+-- Clients submit feedback, Staff can read it, and LGU manages its status.
 drop policy if exists "Users can submit feedback" on public.feedback;
 drop policy if exists "Clients can submit feedback" on public.feedback;
 create policy "Clients can submit feedback"
@@ -855,10 +847,6 @@ create policy "Staff can read feedback"
 
 drop policy if exists "Admins can manage feedback" on public.feedback;
 drop policy if exists "Staff can manage feedback" on public.feedback;
-create policy "Staff can manage feedback"
-  on public.feedback for all to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'))
-  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'));
 
 -- Audit-log reads are restricted to the separate LGU portal, which uses the
 -- service role. No authenticated profile role can read these rows directly.
@@ -890,10 +878,11 @@ create policy "Users can insert own notifications"
   with check (user_id = auth.uid());
 
 drop policy if exists "Staff can manage vaccination appointments" on public.vaccination_appointments;
-create policy "Staff can manage vaccination appointments"
-  on public.vaccination_appointments for all to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'))
-  with check (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'));
+drop policy if exists "Admins can manage vaccination appointments" on public.vaccination_appointments;
+drop policy if exists "Staff can read vaccination appointments" on public.vaccination_appointments;
+create policy "Staff can read vaccination appointments"
+  on public.vaccination_appointments for select to authenticated
+  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'));
 
 drop policy if exists "Clients can read own vaccination appointments" on public.vaccination_appointments;
 create policy "Clients can read own vaccination appointments"
@@ -1101,6 +1090,49 @@ on conflict (id) do update set
   public = false,
   file_size_limit = 5242880,
   allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp'];
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('profile-images', 'profile-images', false, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do update set
+  public = false,
+  file_size_limit = 5242880,
+  allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp'];
+
+drop policy if exists "Eligible users can upload their own profile picture" on storage.objects;
+create policy "Eligible users can upload their own profile picture"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'profile-images'
+    and (storage.foldername(name))[1] = auth.uid()::text
+    and exists (
+      select 1 from public.profiles
+      where id = auth.uid() and status = 'active' and role::text in ('client', 'staff')
+    )
+  );
+
+drop policy if exists "Eligible users can read their own profile picture" on storage.objects;
+create policy "Eligible users can read their own profile picture"
+  on storage.objects for select to authenticated
+  using (
+    bucket_id = 'profile-images'
+    and (storage.foldername(name))[1] = auth.uid()::text
+    and exists (
+      select 1 from public.profiles
+      where id = auth.uid() and status = 'active' and role::text in ('client', 'staff')
+    )
+  );
+
+drop policy if exists "Eligible users can remove their own profile picture" on storage.objects;
+create policy "Eligible users can remove their own profile picture"
+  on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'profile-images'
+    and (storage.foldername(name))[1] = auth.uid()::text
+    and exists (
+      select 1 from public.profiles
+      where id = auth.uid() and status = 'active' and role::text in ('client', 'staff')
+    )
+  );
 
 drop policy if exists "Users can upload their own animal images" on storage.objects;
 create policy "Users can upload their own animal images"

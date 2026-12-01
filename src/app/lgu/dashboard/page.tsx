@@ -14,16 +14,22 @@ import SmsTestForm from "./SmsTestForm";
 import {
   ShieldCheck, Users, PawPrint, Activity, Bell,
   LogOut, MessageSquare, Clock, XCircle,
-  UserPlus, MapPin, Menu,
+  UserPlus, MapPin, Menu, CalendarClock, Syringe,
 } from "lucide-react";
 import { SmsComposer } from "@/app/_components/workspace/SmsComposer";
 import AdminMapPanel from "./AdminMapPanel";
 import PuroksPanel from "./PuroksPanel";
+import LguProfilePicture from "./LguProfilePicture";
+import { getLguProfilePictureUrl } from "./profile-picture-actions";
+import AppointmentsPanel from "./AppointmentsPanel";
+import VaccinesPanel from "./VaccinesPanel";
 import type { ManagedPurok } from "./purok-actions";
+import type { ManagedVaccine } from "./vaccine-actions";
+import type { AppointmentItem } from "@/app/_features/appointments/appointment-actions";
 import { purokOptions, getAnimalStatus, getVaccinationDueDate } from "@/lib/map-data";
 import type { MapAnimal } from "@/app/_components/maps/LeafletMap";
 
-type Tab = "overview" | "users" | "pending" | "feedback" | "audit" | "invites" | "map" | "puroks" | "sms" | "messages";
+type Tab = "overview" | "users" | "pending" | "feedback" | "audit" | "invites" | "map" | "puroks" | "vaccines" | "appointments" | "sms" | "messages";
 
 interface Profile {
   id: string;
@@ -57,13 +63,19 @@ export default async function LguDashboardPage({
   searchParams: Promise<Record<string, string>>;
 }) {
   const session = await getLguSession();
-  if (!session) redirect("/vaccitrack_super_hidden_admin");
+  if (!session) redirect("/lgu");
 
   const params = await searchParams;
   const tab = (params.tab ?? "overview") as Tab;
 
   const db = createAdminClient();
   const supaCfg = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
+  let lguPictureUrl: string | null = null;
+  if (supaCfg) {
+    const lguPictureResult = await getLguProfilePictureUrl();
+    if (lguPictureResult.error) throw new Error(lguPictureResult.error);
+    lguPictureUrl = lguPictureResult.url ?? null;
+  }
 
   // ── Live stats (always fetched) ───────────────────────────
   const [totalAnimals, vaccAnimals, pendingUsers, totalUsers, feedbackNew] = supaCfg
@@ -91,6 +103,10 @@ export default async function LguDashboardPage({
   let invites: StaffInvite[] = [];
   let mapAnimals: MapAnimal[] = [];
   let managedPuroks: ManagedPurok[] = [];
+  let managedVaccines: ManagedVaccine[] = [];
+  let appointments: AppointmentItem[] = [];
+  let appointmentAnimals: { id: number; name: string; ownerName: string }[] = [];
+  let appointmentStaff: { id: string; fullName: string }[] = [];
 
   if (supaCfg && tab === "users") {
     const { data } = await db!.from("profiles")
@@ -150,6 +166,44 @@ export default async function LguDashboardPage({
     managedPuroks = ((data ?? []) as ManagedPurok[]);
   }
 
+  if (supaCfg && tab === "vaccines") {
+    const { data, error } = await db!.from("vaccines").select("id, name, species").order("name");
+    if (error) throw new Error(`Could not load vaccines: ${error.message}`);
+    managedVaccines = ((data ?? []) as ManagedVaccine[]);
+  }
+
+  if (supaCfg && tab === "appointments") {
+    const [appointmentResult, animalResult, staffResult] = await Promise.all([
+      db!.from("appointments").select("id, animal_id, assigned_to, scheduled_date, status, notes, created_at").order("scheduled_date"),
+      db!.from("animals").select("id, name, owner_name").order("name"),
+      db!.from("profiles").select("id, full_name").eq("role", "staff").eq("status", "active").order("full_name"),
+    ]);
+    if (appointmentResult.error) throw new Error(`Could not load appointments: ${appointmentResult.error.message}`);
+    if (animalResult.error) throw new Error(`Could not load animals for appointment scheduling: ${animalResult.error.message}`);
+    if (staffResult.error) throw new Error(`Could not load active Staff accounts: ${staffResult.error.message}`);
+
+    appointmentAnimals = (animalResult.data ?? []).map((animal) => ({
+      id: animal.id,
+      name: animal.name,
+      ownerName: animal.owner_name,
+    }));
+    appointmentStaff = (staffResult.data ?? []).map((member) => ({ id: member.id, fullName: member.full_name }));
+    const animalById = new Map(appointmentAnimals.map((animal) => [animal.id, animal]));
+    const staffById = new Map(appointmentStaff.map((member) => [member.id, member.fullName]));
+    appointments = (appointmentResult.data ?? []).map((row) => ({
+      id: row.id,
+      animalId: row.animal_id,
+      animalName: animalById.get(row.animal_id)?.name ?? "Unknown animal",
+      ownerName: animalById.get(row.animal_id)?.ownerName ?? "—",
+      assignedTo: row.assigned_to,
+      assignedName: staffById.get(row.assigned_to) ?? "Unknown Staff",
+      scheduledDate: row.scheduled_date,
+      status: row.status as AppointmentItem["status"],
+      notes: row.notes,
+      createdAt: row.created_at,
+    }));
+  }
+
   const navItems: { key: Tab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { key: "overview",  label: "Overview",             icon: <Activity size={16} /> },
     { key: "users",     label: "User accounts",        icon: <Users size={16} />,          badge: stats.users },
@@ -160,6 +214,8 @@ export default async function LguDashboardPage({
     { key: "messages",  label: "Sent messages",         icon: <Clock size={16} /> },
     { key: "map",       label: "Coverage map",         icon: <MapPin size={16} /> },
     { key: "puroks",    label: "Purok areas",           icon: <MapPin size={16} /> },
+    { key: "vaccines",  label: "Vaccine types",         icon: <Syringe size={16} /> },
+    { key: "appointments", label: "Appointments",       icon: <CalendarClock size={16} /> },
     { key: "audit",     label: "Audit log",            icon: <ShieldCheck size={16} /> },
   ];
 
@@ -177,7 +233,7 @@ export default async function LguDashboardPage({
           {navItems.map((item) => (
             <a
               key={item.key}
-              href={`/vaccitrack_super_hidden_admin/dashboard?tab=${item.key}`}
+              href={`/lgu/dashboard?tab=${item.key}`}
               className={`admin-nav-item admin-nav-link${tab === item.key ? " admin-nav-item-active" : ""}`}
             >
               {item.icon}
@@ -192,7 +248,9 @@ export default async function LguDashboardPage({
         </nav>
         <div className="admin-sidebar-footer">
           <div className="admin-user-row">
-            <span className="admin-avatar">{session.username.slice(0, 2).toUpperCase()}</span>
+            <span className={`admin-avatar${lguPictureUrl ? " admin-avatar-photo" : ""}`}>
+              {lguPictureUrl ? <img src={lguPictureUrl} alt="" /> : session.username.slice(0, 2).toUpperCase()}
+            </span>
             <span>
               <strong>{session.username}</strong>
               <small>LGU official</small>
@@ -229,6 +287,7 @@ export default async function LguDashboardPage({
                 <h1>Welcome back, {session.username}.</h1>
                 <p className="heading-sub">System administration for VacciTrack — Barangay Estefania.</p>
               </div>
+              <LguProfilePicture initialUrl={lguPictureUrl} disabled={!supaCfg} />
 
               {!supaCfg && (
                 <div className="admin-warn-banner">
@@ -238,7 +297,7 @@ export default async function LguDashboardPage({
               )}
 
               <div className="admin-stat-grid">
-                <Link href="/vaccitrack_super_hidden_admin/dashboard?tab=users" className="admin-stat-card admin-stat-hoverable admin-stat-link">
+                <Link href="/lgu/dashboard?tab=users" className="admin-stat-card admin-stat-hoverable admin-stat-link">
                   <span className="admin-stat-icon blue"><Users size={17} /></span>
                   <p className="admin-stat-number">{supaCfg ? stats.users : "—"}</p>
                   <p className="admin-stat-label">Registered users</p>
@@ -248,12 +307,12 @@ export default async function LguDashboardPage({
                   <p className="admin-stat-number">{supaCfg ? stats.animals : "—"}</p>
                   <p className="admin-stat-label">Animal records</p>
                 </Link>
-                <Link href="/vaccitrack_super_hidden_admin/dashboard?tab=pending" className="admin-stat-card admin-stat-hoverable admin-stat-link">
+                <Link href="/lgu/dashboard?tab=pending" className="admin-stat-card admin-stat-hoverable admin-stat-link">
                   <span className="admin-stat-icon amber"><Clock size={17} /></span>
                   <p className="admin-stat-number">{supaCfg ? stats.pending : "—"}</p>
                   <p className="admin-stat-label">Pending account approvals</p>
                 </Link>
-                <Link href="/vaccitrack_super_hidden_admin/dashboard?tab=feedback" className="admin-stat-card admin-stat-hoverable admin-stat-link">
+                <Link href="/lgu/dashboard?tab=feedback" className="admin-stat-card admin-stat-hoverable admin-stat-link">
                   <span className="admin-stat-icon red"><MessageSquare size={17} /></span>
                   <p className="admin-stat-number">{supaCfg ? stats.feedback : "—"}</p>
                   <p className="admin-stat-label">New feedback items</p>
@@ -261,7 +320,7 @@ export default async function LguDashboardPage({
               </div>
 
               <div className="admin-quick-grid">
-                <Link href="/vaccitrack_super_hidden_admin/dashboard?tab=pending" className="admin-quick-card admin-quick-warn">
+                <Link href="/lgu/dashboard?tab=pending" className="admin-quick-card admin-quick-warn">
                   <Clock size={20} />
                   <div>
                     <strong>Pending account approvals</strong>
@@ -269,7 +328,7 @@ export default async function LguDashboardPage({
                   </div>
                   <span>Review →</span>
                 </Link>
-                <Link href="/vaccitrack_super_hidden_admin/dashboard?tab=feedback" className="admin-quick-card admin-quick-blue">
+                <Link href="/lgu/dashboard?tab=feedback" className="admin-quick-card admin-quick-blue">
                   <MessageSquare size={20} />
                   <div>
                     <strong>Unread feedback</strong>
@@ -277,7 +336,7 @@ export default async function LguDashboardPage({
                   </div>
                   <span>View →</span>
                 </Link>
-                <Link href="/vaccitrack_super_hidden_admin/dashboard?tab=audit" className="admin-quick-card admin-quick-green">
+                <Link href="/lgu/dashboard?tab=audit" className="admin-quick-card admin-quick-green">
                   <ShieldCheck size={20} />
                   <div>
                     <strong>Audit log</strong>
@@ -291,12 +350,12 @@ export default async function LguDashboardPage({
                 <div className="admin-info-card">
                   <div className="admin-info-head"><ShieldCheck size={16} /><span>Recent activity</span></div>
                   <p className="admin-muted">The audit log shows every create, update, delete, and SMS operation across the system.</p>
-                  <Link href="/vaccitrack_super_hidden_admin/dashboard?tab=audit" className="admin-link">View audit log <span>→</span></Link>
+                  <Link href="/lgu/dashboard?tab=audit" className="admin-link">View audit log <span>→</span></Link>
                 </div>
                 <div className="admin-info-card">
                   <div className="admin-info-head"><MessageSquare size={16} /><span>SMS messaging</span></div>
                   <p className="admin-muted">Send a custom message to one active client or clients with vaccinations due in 7 days.</p>
-                  <Link href="/vaccitrack_super_hidden_admin/dashboard?tab=sms" className="admin-link">Open SMS messaging <span>→</span></Link>
+                  <Link href="/lgu/dashboard?tab=sms" className="admin-link">Open SMS messaging <span>→</span></Link>
                 </div>
               </div>
               <div className="admin-info-panel">
@@ -306,6 +365,36 @@ export default async function LguDashboardPage({
                   <p>Signed in as <strong>{session.username}</strong>. Session expires in 8 hours.</p>
                 </div>
               </div>
+            </>
+          )}
+
+          {/* ── VACCINE TYPES ── */}
+          {tab === "vaccines" && (
+            <>
+              <div className="admin-page-heading">
+                <p className="eyebrow">REFERENCE DATA</p>
+                <h1>Vaccine types</h1>
+                <p className="heading-sub">Manage vaccine choices available to animal registration and vaccination records.</p>
+              </div>
+              {!supaCfg ? <NotConfigured /> : <VaccinesPanel initialVaccines={managedVaccines} />}
+            </>
+          )}
+
+          {/* ── APPOINTMENTS ── */}
+          {tab === "appointments" && (
+            <>
+              <div className="admin-page-heading">
+                <p className="eyebrow">CLINIC WORKFLOW</p>
+                <h1>Appointments</h1>
+                <p className="heading-sub">Create, schedule, update, and remove vaccination appointments assigned to active Staff members.</p>
+              </div>
+              {!supaCfg ? <NotConfigured /> : (
+                <AppointmentsPanel
+                  initialAppointments={appointments}
+                  animals={appointmentAnimals}
+                  staff={appointmentStaff}
+                />
+              )}
             </>
           )}
 

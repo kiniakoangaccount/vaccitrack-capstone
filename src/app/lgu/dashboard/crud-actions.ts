@@ -4,9 +4,10 @@ import { revalidatePath } from "next/cache";
 import { randomBytes } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase-admin";
 import { createManagedAccount, type ManagedAccountInput } from "@/lib/managed-account";
+import { logAudit } from "@/lib/audit";
 import { getLguSession } from "../actions";
 
-const DASH = "/vaccitrack_super_hidden_admin/dashboard";
+const DASH = "/lgu/dashboard";
 
 async function requireLgu() {
   const session = await getLguSession();
@@ -231,9 +232,20 @@ export async function updateFeedbackStatus(
   status: "New" | "Reviewed" | "Resolved"
 ): Promise<{ error?: string }> {
   try {
+    if (!Number.isInteger(feedbackId) || feedbackId < 1 || !["New", "Reviewed", "Resolved"].includes(status)) {
+      return { error: "Invalid feedback update." };
+    }
     const db = await requireLgu();
-    const { error } = await db.from("feedback").update({ status }).eq("id", feedbackId);
-    if (error) return { error: error.message };
+    const session = await getLguSession();
+    const { data, error } = await db.from("feedback").update({ status }).eq("id", feedbackId).select("id").single();
+    if (error || !data) return { error: error?.message ?? "Feedback record not found." };
+    await logAudit(db, {
+      userId: null,
+      action: "UPDATE",
+      tableName: "feedback",
+      recordId: data.id,
+      notes: `LGU "${session?.username}" changed feedback status to "${status}".`,
+    });
     revalidatePath(DASH);
     return {};
   } catch (e) {
@@ -243,9 +255,18 @@ export async function updateFeedbackStatus(
 
 export async function deleteFeedback(feedbackId: number): Promise<{ error?: string }> {
   try {
+    if (!Number.isInteger(feedbackId) || feedbackId < 1) return { error: "Invalid feedback record." };
     const db = await requireLgu();
-    const { error } = await db.from("feedback").delete().eq("id", feedbackId);
+    const session = await getLguSession();
+    const { data, error } = await db.from("feedback").delete().eq("id", feedbackId).select("id").single();
     if (error) return { error: error.message };
+    await logAudit(db, {
+      userId: null,
+      action: "DELETE",
+      tableName: "feedback",
+      recordId: data.id,
+      notes: `LGU "${session?.username}" deleted feedback.`,
+    });
     revalidatePath(DASH);
     return {};
   } catch (e) {

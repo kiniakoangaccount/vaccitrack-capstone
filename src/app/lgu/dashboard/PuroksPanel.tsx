@@ -33,11 +33,12 @@ export default function PuroksPanel({ initialPuroks }: { initialPuroks: ManagedP
         latitude: Number(latitude),
         longitude: Number(longitude),
       });
-      if (result.error || !result.row) { setError(result.error ?? "Could not save this purok."); return; }
+      const row = result.row;
+      if (result.error || !row) { setError(result.error ?? "Could not save this purok."); return; }
       setPuroks((current) => editingId
-        ? current.map((purok) => purok.id === result.row!.id ? result.row! : purok).sort((a, b) => a.name.localeCompare(b.name))
-        : [...current, result.row!].sort((a, b) => a.name.localeCompare(b.name)));
-      setNotice(`Purok “${result.row.name}” saved. The workspace reports will refresh from this data.`);
+        ? current.map((purok) => purok.id === row.id ? row : purok).sort((a, b) => a.name.localeCompare(b.name))
+        : [...current, row].sort((a, b) => a.name.localeCompare(b.name)));
+      setNotice(`Purok “${row.name}” saved. The workspace reports will refresh from this data.`);
       resetForm();
     });
   }

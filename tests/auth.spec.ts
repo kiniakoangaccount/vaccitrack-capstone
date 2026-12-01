@@ -41,8 +41,14 @@ test("/settings redirects to sign-in when signed out", async ({ page }) => {
   await page.waitForURL("**/signin");
 });
 
+test("legacy LGU portal URL redirects to the LGU route", async ({ page }) => {
+  await page.goto("/vaccitrack_super_hidden_admin?from=bookmark");
+  await expect(page).toHaveURL(/\/lgu\?from=bookmark$/);
+  await expect(page.getByRole("heading", { name: "LGU Portal" })).toBeVisible();
+});
+
 test("LGU login locks out after repeated failed attempts", async ({ page }) => {
-  await page.goto("/vaccitrack_super_hidden_admin");
+  await page.goto("/lgu");
   let lastErrorText = "";
   for (let attempt = 0; attempt < 6; attempt++) {
     await page.getByLabel("Username").fill("not-the-real-admin");

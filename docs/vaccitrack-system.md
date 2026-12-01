@@ -5,10 +5,10 @@ These diagrams are rebuilt from the current application code and [Supabase schem
 ## Implemented behavior represented
 
 - Pet-owner accounts are activated using an SMS verification code. Supabase Auth and profiles support client, staff, and viewer roles; the separate LGU Portal uses its own credentials.
-- Staff combines the former Admin and BHW workspace permissions. The LGU account manages accounts and approvals, invitations, map and purok data, and system audit logs.
+- Staff combines the former Admin and BHW animal-workspace permissions. Staff can read appointments, feedback, team accounts, and reference lists; appointment, account/invitation, feedback-status, purok, and vaccine CRUD is reserved for the separate LGU account, which also manages approvals and system audit logs.
 - Animal records, puroks, vaccination history, staff-assigned appointments, feedback, notifications, audit events, SMS metadata, and reminder delivery records are persisted in Supabase Postgres.
-- The browser uses a Supabase client with RLS for permitted reads and writes. Server actions and route handlers use cookie-scoped access or server-only service-role access where required.
-- Private Supabase Storage holds animal images and registration ID documents.
+- The browser uses a Supabase client with RLS for permitted reads and writes. Server actions and route handlers use cookie-scoped access or server-only service-role access where required; LGU administrative changes are authorized by its separate session.
+- Private Supabase Storage holds animal images, registration ID documents, and profile pictures for eligible Client, Staff, and LGU accounts.
 - A Vercel scheduled route processes D7, D1, and overdue vaccination alerts and sends SMS through Semaphore. Location search uses a server action and OpenStreetMap Nominatim.
 
 ## IPOO

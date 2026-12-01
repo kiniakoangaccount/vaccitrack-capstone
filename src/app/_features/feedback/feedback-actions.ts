@@ -2,7 +2,6 @@
 
 import { createAdminClient } from "@/lib/supabase-admin";
 import { getAuthenticatedUser } from "@/lib/supabase-server";
-import { logAudit } from "@/lib/audit";
 
 export type FeedbackItem = {
   id: number;
@@ -58,15 +57,4 @@ export async function getFeedbackList(): Promise<{ items?: FeedbackItem[]; error
       createdAt: row.created_at,
     })),
   };
-}
-
-export async function updateFeedbackStatus(feedbackId: number, status: "New" | "Reviewed" | "Resolved"): Promise<{ error?: string }> {
-  const result = await requireStaff();
-  if ("error" in result) return { error: result.error };
-  const { db, userId } = result;
-
-  const { error } = await db.from("feedback").update({ status }).eq("id", feedbackId);
-  if (error) return { error: error.message };
-  await logAudit(db, { userId, action: "UPDATE", tableName: "feedback", recordId: feedbackId, notes: `Feedback status changed to "${status}".` });
-  return {};
 }

@@ -19,7 +19,7 @@ npm install
 
 3. Create a Supabase project at [supabase.com](https://supabase.com).
 4. Open the Supabase SQL Editor and run `supabase/schema.sql`.
-5. Copy `.env.example` to `.env.local` and add the project URL and anon key from Supabase Project Settings > API.
+5. Copy `.env.example` to `.env.local` and add the project URL and anon key from Supabase Project Settings > API. The LGU portal, administrative CRUD, and private profile-picture uploads also use `SUPABASE_SERVICE_ROLE_KEY`; keep it server-only.
 6. Start the app:
 
 ```bash
@@ -32,7 +32,7 @@ Open http://localhost:3000.
 
 The Vercel cron job at `/api/cron/vaccination-alerts` runs daily and sends SMS reminders for vaccinated animals due in 7 days, due tomorrow, and overdue. Users manage their language and SMS preferences from **Profile and security**; the LGU account can also manage them from **User accounts**. English is the default language. Failed or stale in-progress deliveries are retried on later runs, and scheduled deliveries are queued before sending so unfinished work can resume.
 
-Run the current `supabase/schema.sql` before deploying, whether setting up a new project or updating an existing one. It includes the SMS account-verification and LGU/Staff role changes and is designed to be rerun. Back up an existing project first: most records are retained, but the script converts legacy roles to Staff, drops the obsolete `profiles.notify_email` column, removes retired veterinarian invites and non-SMS OTPs, and deletes old placeholder puroks only when no animal references them. Each attempted SMS records its recipient, message, attempt count, status, and provider error/message ID in `vaccination_alerts`; keep database access restricted. Pet photos are stored in the private `animal-images` bucket and shown in each animal's profile to help owners and Staff identify the pet.
+Run the current `supabase/schema.sql` before deploying, whether setting up a new project or updating an existing one. It includes SMS account verification, LGU/Staff permissions, the profile-picture column and private storage bucket, and is designed to be rerun. Back up an existing project first: most records are retained, but the script converts legacy roles to Staff, drops the obsolete `profiles.notify_email` column, removes retired veterinarian invites and non-SMS OTPs, and deletes old placeholder puroks only when no animal references them. Staff can read appointments, feedback, user lists, and lookup data but cannot manage those records; the LGU Portal handles appointment, user/invitation, feedback, purok, and vaccine CRUD. Each attempted SMS records its recipient, message, attempt count, status, and provider error/message ID in `vaccination_alerts`; keep database access restricted. Pet photos are stored in the private `animal-images` bucket. Client and Staff profile pictures use a separate private `profile-images` bucket; the LGU picture is stored there too.
 
 ## Reports
 
@@ -56,7 +56,7 @@ Set the optional sender name only if it is registered with Semaphore; otherwise,
 
 Test targeting and message generation without sending or writing delivery/notification records by calling `/api/cron/vaccination-alerts?dryRun=1` with the same `Authorization: Bearer <CRON_SECRET>` header used by the scheduled job. The response includes recipient previews, language, SMS encoding/segments, and an SMS summary; protect the cron secret because the preview includes contact information.
 
-Staff can use **SMS messaging** in the workspace, and the LGU Portal has the same feature. It sends a custom message to one active client or to active clients with vaccinated animals due in exactly 7 days. The recipient preview must be confirmed before sending. This manual message is separate from the scheduled reminder.
+Staff can use **SMS messaging** in the workspace, and the LGU Portal at `/lgu` has the same feature. It sends a custom message to one active client or to active clients with vaccinated animals due in exactly 7 days. The recipient preview must be confirmed before sending. This manual message is separate from the scheduled reminder. The former LGU portal URL redirects to `/lgu`.
 
 The LGU SMS page also has a **Test SMS** form for sending a sample message to a phone number you control. The message can be edited; confirm before sending. Audit logs are available only in the LGU Portal.
 
@@ -88,6 +88,7 @@ values ('<auth-user-uuid>', 'Maria Cruz', 'staff', 'maria.cruz');
 ```text
 NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 ADMIN_USERNAME=your-lgu-username
 ADMIN_PASSWORD=your-lgu-password
 ADMIN_SESSION_SECRET=long-random-secret
@@ -99,7 +100,7 @@ For CLI publishing, from this directory run `npx vercel login`, then `npx vercel
 
 The dashboard starts in demo mode when Supabase variables are absent, so it can be shown immediately. When the variables are present and an authenticated user can read `animals`, it loads live records and derives the summary metrics from them. The registration form inserts into Supabase; without Supabase configured, a registration is kept in the browser session for demonstration.
 
-For a live demo, create an Auth user, add a matching `profiles` row with the `staff` role, then sign in through the dashboard. Staff accounts have the combined permissions of the former Admin and BHW roles. The separate LGU Portal uses its own credentials and manages Staff approvals and system audit logs. Anonymous Supabase sessions are sent to the sign-in screen and cannot register records because of RLS.
+For a live demo, create an Auth user, add a matching `profiles` row with the `staff` role, then sign in through the dashboard. Staff accounts have the combined animal-workspace permissions of the former Admin and BHW roles, but selected administrative CRUD (appointments, accounts and invitations, feedback status, puroks, and vaccines) belongs to the separate LGU Portal. The LGU Portal uses its own credentials and manages Staff approvals and system audit logs. Anonymous Supabase sessions are sent to the sign-in screen and cannot register records because of RLS.
 
 ## Security notes
 

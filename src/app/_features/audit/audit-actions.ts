@@ -2,7 +2,7 @@
 
 import { createAdminClient } from "@/lib/supabase-admin";
 import { getAuthenticatedUser } from "@/lib/supabase-server";
-import { getLguSession } from "@/app/vaccitrack_super_hidden_admin/actions";
+import { getLguSession } from "@/app/lgu/actions";
 
 const UNAUTHORIZED = { error: "Unauthorized." };
 const AUDIT_ACTIONS = ["INSERT", "UPDATE", "DELETE", "SMS_SENT", "SMS_ATTEMPT"] as const;
