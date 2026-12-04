@@ -15,6 +15,14 @@ import {
 type AnimalOption = { id: number; name: string; ownerName: string };
 type StaffOption = { id: string; fullName: string };
 
+function formatVerificationDate(date: string) {
+  return new Intl.DateTimeFormat("en-PH", {
+    timeZone: "Asia/Manila",
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(date));
+}
+
 export default function AppointmentsPanel({
   initialAppointments,
   animals,
@@ -103,7 +111,7 @@ export default function AppointmentsPanel({
 
       <section className="admin-info-card admin-appointment-form-card">
         <div className="admin-info-head"><CalendarClock size={16} /><span>{editing ? "Edit appointment" : "Schedule an appointment"}</span></div>
-        <p className="admin-muted">The LGU account manages appointment creation, changes, and removals. Assigned Staff can view their appointments.</p>
+        <p className="admin-muted">The LGU account manages appointment schedules. The assigned BHW submits a visit after its scheduled date, and the linked owner must confirm it before it is marked Completed.</p>
         <form className="admin-purok-form" onSubmit={submit}>
           <label>Animal
             <select className="admin-form-select" required disabled={Boolean(editing)} value={form.animalId} onChange={(event) => setForm((current) => ({ ...current, animalId: event.target.value }))}>
@@ -122,7 +130,8 @@ export default function AppointmentsPanel({
           </label>
           {editing && <label>Status
             <select className="admin-form-select" value={form.status} onChange={(event) => setForm((current) => ({ ...current, status: event.target.value as AppointmentStatus }))}>
-              <option>Scheduled</option><option>Completed</option><option>Missed</option><option>Cancelled</option>
+              <option>Scheduled</option><option disabled={form.status !== "Completed"}>Completed</option><option>Missed</option><option>Cancelled</option>
+              {form.status === "Awaiting owner confirmation" && <option disabled>Awaiting owner confirmation</option>}
             </select>
           </label>}
           <label>Notes <small>(optional)</small>
@@ -140,10 +149,10 @@ export default function AppointmentsPanel({
 
       <div className="admin-table-wrap">
         <table className="admin-table">
-          <thead><tr><th>Animal</th><th>Owner</th><th>Assigned Staff</th><th>Scheduled date</th><th>Status</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Animal</th><th>Owner</th><th>Assigned Staff</th><th>Scheduled date</th><th>Status</th><th>Owner verification</th><th>Actions</th></tr></thead>
           <tbody>
             {appointments.length === 0
-              ? <tr><td colSpan={6} className="admin-table-empty">No appointments are scheduled.</td></tr>
+              ? <tr><td colSpan={7} className="admin-table-empty">No appointments are scheduled.</td></tr>
               : appointments.map((appointment) => (
                 <tr key={appointment.id} className="admin-table-row">
                   <td>{appointment.animalName}</td>
@@ -151,6 +160,11 @@ export default function AppointmentsPanel({
                   <td>{appointment.assignedName}</td>
                   <td>{appointment.scheduledDate}</td>
                   <td>{appointment.status}</td>
+                  <td>{appointment.ownerConfirmedAt
+                    ? `Owner confirmed ${formatVerificationDate(appointment.ownerConfirmedAt)}`
+                    : appointment.status === "Awaiting owner confirmation"
+                    ? `Waiting${appointment.completionSubmittedAt ? ` since ${formatVerificationDate(appointment.completionSubmittedAt)}` : " for owner"}`
+                    : appointment.status === "Completed" ? "LGU-marked; not owner-confirmed" : "—"}</td>
                   <td><div className="admin-row-actions">
                     <button type="button" className="admin-action-btn" aria-label={`Edit appointment for ${appointment.animalName}`} disabled={busy} onClick={() => startEditing(appointment)}><Pencil size={14} /></button>
                     <button type="button" className="admin-action-btn admin-action-delete" aria-label={`Delete appointment for ${appointment.animalName}`} disabled={busy} onClick={() => void remove(appointment)}><Trash2 size={14} /></button>

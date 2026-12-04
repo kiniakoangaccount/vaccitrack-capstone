@@ -3,13 +3,13 @@
 import { createAdminClient } from "@/lib/supabase-admin";
 import { getAuthenticatedUser } from "@/lib/supabase-server";
 import { logAudit } from "@/lib/audit";
-import { insertInAppNotifications, type InAppNotification } from "@/lib/in-app-notifications";
+import { insertInAppNotification, insertInAppNotifications, type InAppNotification } from "@/lib/in-app-notifications";
 import { getManilaDateIso, todayLocalIso } from "@/lib/dates";
 import { getVaccinationDueDate } from "@/lib/map-data";
 import { createHash } from "node:crypto";
 import { getLguSession } from "@/app/lgu/actions";
 
-export type AppointmentStatus = "Scheduled" | "Completed" | "Cancelled" | "Missed";
+export type AppointmentStatus = "Scheduled" | "Awaiting owner confirmation" | "Completed" | "Cancelled" | "Missed";
 
 export type AppointmentItem = {
   id: number;
@@ -22,6 +22,19 @@ export type AppointmentItem = {
   status: AppointmentStatus;
   notes: string | null;
   createdAt: string;
+  completionSubmittedAt: string | null;
+  ownerConfirmedAt: string | null;
+  ownerCanConfirm: boolean;
+};
+
+export type OwnerAppointmentItem = {
+  id: number;
+  animalName: string;
+  assignedName: string;
+  scheduledDate: string;
+  status: AppointmentStatus;
+  completionSubmittedAt: string | null;
+  ownerConfirmedAt: string | null;
 };
 
 export type AutomaticScheduleOptions = {
@@ -80,6 +93,19 @@ async function requireLguAppointmentManager() {
   return { db, username: session.username } as const;
 }
 
+async function requireClientAppointmentOwner() {
+  const db = createAdminClient();
+  if (!db) return { error: "Service unavailable." } as const;
+  const { user, error: authError } = await getAuthenticatedUser();
+  if (!user) return { error: authError ?? "You must be signed in." } as const;
+  const { data: caller, error } = await db.from("profiles").select("role, status").eq("id", user.id).maybeSingle();
+  if (error) return { error: error.message } as const;
+  if (!caller || caller.role !== "client" || caller.status !== "active") {
+    return { error: "Only active pet-owner accounts can confirm appointments." } as const;
+  }
+  return { db, user } as const;
+}
+
 function formatAppointmentDate(date: string) {
   return new Date(`${date.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-PH", {
     timeZone: "UTC",
@@ -117,7 +143,7 @@ async function buildAutomaticSchedule(
   const endDate = addDaysToIso(options.startDate, options.daysAhead - 1);
   const [{ data: animalRows, error: animalError }, { data: appointmentRows, error: appointmentError }, { data: staffRows, error: staffError }] = await Promise.all([
     db.from("animals").select("id, name, owner_name, user_id, vaccinated, vaccine_date, next_due_date, puroks(name)"),
-    db.from("appointments").select("animal_id").eq("status", "Scheduled"),
+    db.from("appointments").select("animal_id").in("status", ["Scheduled", "Awaiting owner confirmation"]),
     db.from("profiles").select("id, full_name, role").eq("role", "staff").eq("status", "active").order("full_name"),
   ]);
   if (animalError) return { error: animalError.message };
@@ -228,7 +254,7 @@ export async function confirmAutomaticAppointmentSchedule(
   if (!submittedDrafts.length) return { createdCount: 0 };
 
   const animalIds = submittedDrafts.map((draft) => draft.animalId);
-  const { data: stillScheduled, error: scheduleCheckError } = await db.from("appointments").select("animal_id").in("animal_id", animalIds).eq("status", "Scheduled");
+  const { data: stillScheduled, error: scheduleCheckError } = await db.from("appointments").select("animal_id").in("animal_id", animalIds).in("status", ["Scheduled", "Awaiting owner confirmation"]);
   if (scheduleCheckError) return { error: scheduleCheckError.message };
   if ((stillScheduled ?? []).length) return { error: "One or more animals now have an active appointment. Generate a fresh draft." };
 
@@ -361,7 +387,7 @@ export async function getAppointments(): Promise<{ items?: AppointmentItem[]; er
 
   const query = db
     .from("appointments")
-    .select("id, animal_id, assigned_to, scheduled_date, status, notes, created_at")
+    .select("id, animal_id, assigned_to, scheduled_date, status, notes, created_at, completion_submitted_at, owner_confirmed_at")
     .order("scheduled_date", { ascending: true });
   const { data, error } = await query;
   if (error) return { error: error.message };
@@ -372,12 +398,22 @@ export async function getAppointments(): Promise<{ items?: AppointmentItem[]; er
   const animalIds = Array.from(new Set(rows.map((row) => row.animal_id)));
   const assignedIds = Array.from(new Set(rows.map((row) => row.assigned_to)));
 
-  const [{ data: animals }, { data: profiles }] = await Promise.all([
-    db.from("animals").select("id, name, owner_name").in("id", animalIds),
+  const [{ data: animals, error: animalError }, { data: profiles, error: profileError }] = await Promise.all([
+    db.from("animals").select("id, name, owner_name, user_id").in("id", animalIds),
     db.from("profiles").select("id, full_name").in("id", assignedIds),
   ]);
+  if (animalError) return { error: animalError.message };
+  if (profileError) return { error: profileError.message };
   const animalById = new Map((animals ?? []).map((animal) => [animal.id, animal]));
   const nameById = new Map((profiles ?? []).map((profile) => [profile.id, profile.full_name]));
+  const ownerIds = Array.from(new Set((animals ?? []).flatMap((animal) => animal.user_id ? [animal.user_id] : [])));
+  const { data: ownerProfiles, error: ownerProfileError } = ownerIds.length
+    ? await db.from("profiles").select("id, role, status").in("id", ownerIds)
+    : { data: [], error: null };
+  if (ownerProfileError) return { error: ownerProfileError.message };
+  const confirmableOwnerIds = new Set((ownerProfiles ?? [])
+    .filter((profile) => profile.role === "client" && profile.status === "active")
+    .map((profile) => profile.id));
 
   return {
     items: rows.map((row) => ({
@@ -391,8 +427,184 @@ export async function getAppointments(): Promise<{ items?: AppointmentItem[]; er
       status: row.status as AppointmentStatus,
       notes: row.notes,
       createdAt: row.created_at,
+      completionSubmittedAt: row.completion_submitted_at,
+      ownerConfirmedAt: row.owner_confirmed_at,
+      ownerCanConfirm: confirmableOwnerIds.has(animalById.get(row.animal_id)?.user_id ?? ""),
     })),
   };
+}
+
+export async function getOwnerAppointments(): Promise<{ items?: OwnerAppointmentItem[]; error?: string }> {
+  const result = await requireClientAppointmentOwner();
+  if ("error" in result) return { error: result.error };
+  const { db, user } = result;
+
+  const { data: animals, error: animalError } = await db.from("animals").select("id, name").eq("user_id", user.id);
+  if (animalError) return { error: animalError.message };
+  const animalById = new Map((animals ?? []).map((animal) => [animal.id, animal]));
+  if (!animalById.size) return { items: [] };
+
+  const { data: rows, error: appointmentError } = await db.from("appointments")
+    .select("id, animal_id, assigned_to, scheduled_date, status, completion_submitted_at, owner_confirmed_at")
+    .in("animal_id", Array.from(animalById.keys()))
+    .order("scheduled_date", { ascending: false })
+    .limit(50);
+  if (appointmentError) return { error: appointmentError.message };
+  if (!rows?.length) return { items: [] };
+
+  const assignedIds = Array.from(new Set(rows.map((row) => row.assigned_to)));
+  const { data: staff, error: staffError } = await db.from("profiles").select("id, full_name").in("id", assignedIds);
+  if (staffError) return { error: staffError.message };
+  const staffById = new Map((staff ?? []).map((member) => [member.id, member.full_name]));
+
+  return {
+    items: rows.map((row) => ({
+      id: row.id,
+      animalName: animalById.get(row.animal_id)?.name ?? "Animal",
+      assignedName: staffById.get(row.assigned_to) ?? "Staff",
+      scheduledDate: row.scheduled_date,
+      status: row.status as AppointmentStatus,
+      completionSubmittedAt: row.completion_submitted_at,
+      ownerConfirmedAt: row.owner_confirmed_at,
+    })),
+  };
+}
+
+export async function submitAppointmentCompletion(
+  appointmentId: number,
+): Promise<{ error?: string; submittedAt?: string }> {
+  const db = createAdminClient();
+  if (!db) return { error: "Service unavailable." };
+  const { user, error: authError } = await getAuthenticatedUser();
+  if (!user) return { error: authError ?? "You must be signed in." };
+
+  const { data: staff, error: staffError } = await db.from("profiles")
+    .select("role, status").eq("id", user.id).maybeSingle();
+  if (staffError) return { error: staffError.message };
+  if (!staff || staff.role !== "staff" || staff.status !== "active") {
+    return { error: "Only active Staff accounts can submit appointment completion." };
+  }
+  if (!Number.isInteger(appointmentId) || appointmentId < 1) return { error: "Invalid appointment." };
+
+  const { data: appointment, error: appointmentError } = await db.from("appointments")
+    .select("id, animal_id, assigned_to, scheduled_date, status")
+    .eq("id", appointmentId)
+    .maybeSingle();
+  if (appointmentError) return { error: appointmentError.message };
+  if (!appointment) return { error: "Appointment not found." };
+  if (appointment.assigned_to !== user.id) return { error: "Only the assigned BHW can submit this appointment." };
+  if (appointment.status !== "Scheduled") return { error: "Only scheduled appointments can be submitted for owner confirmation." };
+  if (appointment.scheduled_date > getManilaDateIso()) return { error: "You can submit completion on or after the scheduled date." };
+
+  const { data: animal, error: animalError } = await db.from("animals")
+    .select("id, name, user_id")
+    .eq("id", appointment.animal_id)
+    .maybeSingle();
+  if (animalError) return { error: animalError.message };
+  if (!animal?.user_id) return { error: "This animal is not linked to a client account, so the owner cannot confirm completion in the app." };
+
+  const { data: owner, error: ownerError } = await db.from("profiles")
+    .select("role, status").eq("id", animal.user_id).maybeSingle();
+  if (ownerError) return { error: ownerError.message };
+  if (!owner || owner.role !== "client" || owner.status !== "active") {
+    return { error: "The linked owner account is not active and cannot confirm completion." };
+  }
+
+  const submittedAt = new Date().toISOString();
+  const { data: updated, error: updateError } = await db.from("appointments")
+    .update({
+      status: "Awaiting owner confirmation",
+      completion_submitted_at: submittedAt,
+      completion_submitted_by: user.id,
+      owner_confirmed_at: null,
+      owner_confirmed_by: null,
+    })
+    .eq("id", appointmentId)
+    .eq("assigned_to", user.id)
+    .eq("status", "Scheduled")
+    .select("id")
+    .maybeSingle();
+  if (updateError) return { error: updateError.message };
+  if (!updated) return { error: "This appointment has already changed. Refresh the list and try again." };
+
+  const notificationError = await insertInAppNotification(db, {
+    user_id: animal.user_id,
+    title: "Confirm a vaccination visit",
+    message: `The BHW reported ${animal.name}'s appointment on ${formatAppointmentDate(appointment.scheduled_date)} as completed. Please confirm the visit in your Appointments page.`,
+    type: "info",
+    dedupe_key: `appointment-completion-request:${appointmentId}:${submittedAt}:owner`,
+  });
+  if (notificationError.error) console.error("Could not notify the owner about appointment completion:", notificationError.error);
+  await logAudit(db, {
+    userId: user.id,
+    action: "UPDATE",
+    tableName: "appointments",
+    recordId: appointmentId,
+    notes: `Assigned Staff submitted appointment completion for owner confirmation.`,
+  });
+  return { submittedAt };
+}
+
+export async function confirmAppointmentCompletion(
+  appointmentId: number,
+): Promise<{ error?: string; confirmedAt?: string }> {
+  const result = await requireClientAppointmentOwner();
+  if ("error" in result) return { error: result.error };
+  const { db, user } = result;
+  if (!Number.isInteger(appointmentId) || appointmentId < 1) return { error: "Invalid appointment." };
+
+  const { data: appointment, error: appointmentError } = await db.from("appointments")
+    .select("id, animal_id, assigned_to, status")
+    .eq("id", appointmentId)
+    .maybeSingle();
+  if (appointmentError) return { error: appointmentError.message };
+  if (!appointment) return { error: "Appointment not found." };
+
+  const { data: animal, error: animalError } = await db.from("animals")
+    .select("id, user_id")
+    .eq("id", appointment.animal_id)
+    .maybeSingle();
+  if (animalError) return { error: animalError.message };
+  if (animal?.user_id !== user.id) return { error: "You can only confirm appointments for your own animals." };
+  if (appointment.status !== "Awaiting owner confirmation") return { error: "This appointment is not awaiting owner confirmation." };
+
+  const { data: staff, error: staffError } = await db.from("profiles")
+    .select("id").eq("id", appointment.assigned_to).eq("role", "staff").eq("status", "active").maybeSingle();
+  if (staffError) return { error: staffError.message };
+
+  const confirmedAt = new Date().toISOString();
+  const { data: updated, error: updateError } = await db.from("appointments")
+    .update({
+      status: "Completed",
+      owner_confirmed_at: confirmedAt,
+      owner_confirmed_by: user.id,
+    })
+    .eq("id", appointmentId)
+    .eq("status", "Awaiting owner confirmation")
+    .is("owner_confirmed_at", null)
+    .select("id")
+    .maybeSingle();
+  if (updateError) return { error: updateError.message };
+  if (!updated) return { error: "This appointment has already changed. Refresh the page and try again." };
+
+  if (staff) {
+    const notificationError = await insertInAppNotification(db, {
+      user_id: staff.id,
+      title: "Appointment confirmed by owner",
+      message: "The pet owner confirmed the BHW-reported vaccination visit.",
+      type: "success",
+      dedupe_key: `appointment-completion-confirmed:${appointmentId}:${confirmedAt}:staff`,
+    });
+    if (notificationError.error) console.error("Could not notify Staff about owner confirmation:", notificationError.error);
+  }
+  await logAudit(db, {
+    userId: user.id,
+    action: "UPDATE",
+    tableName: "appointments",
+    recordId: appointmentId,
+    notes: "Pet owner confirmed the Staff-reported appointment completion in the app.",
+  });
+  return { confirmedAt };
 }
 
 export async function createAppointment(payload: {
@@ -418,7 +630,7 @@ export async function createAppointment(payload: {
   const { data: existingSchedule, error: existingScheduleError } = await db.from("appointments")
     .select("id")
     .eq("animal_id", payload.animalId)
-    .eq("status", "Scheduled")
+    .in("status", ["Scheduled", "Awaiting owner confirmation"])
     .limit(1);
   if (existingScheduleError) return { error: existingScheduleError.message };
   if (existingSchedule?.length) return { error: "This animal already has an active scheduled appointment." };
@@ -470,15 +682,29 @@ export async function updateAppointment(
 
   if (!Number.isInteger(id) || id < 1) return { error: "Invalid appointment." };
   if (!isIsoDate(payload.scheduledDate) || payload.scheduledDate < todayLocalIso()) return { error: "Choose a valid appointment date of today or later." };
-  if (!["Scheduled", "Completed", "Cancelled", "Missed"].includes(payload.status)) return { error: "Invalid appointment status." };
+  if (!["Scheduled", "Awaiting owner confirmation", "Completed", "Cancelled", "Missed"].includes(payload.status)) return { error: "Invalid appointment status." };
   if (payload.notes.length > 1000) return { error: "Appointment notes cannot exceed 1,000 characters." };
 
   const { data: appointment, error: appointmentError } = await db.from("appointments")
-    .select("id, animal_id, assigned_to, scheduled_date, status, notes")
+    .select("id, animal_id, assigned_to, scheduled_date, status, notes, owner_confirmed_at")
     .eq("id", id)
     .maybeSingle();
   if (appointmentError) return { error: appointmentError.message };
   if (!appointment) return { error: "Appointment not found." };
+  if (payload.status === "Completed" && appointment.status !== "Completed" && !appointment.owner_confirmed_at) {
+    return { error: "An appointment can only be marked Completed after the owner confirms the visit." };
+  }
+  if (payload.status === "Awaiting owner confirmation" && appointment.status !== "Awaiting owner confirmation") {
+    return { error: "Only the assigned Staff member can submit a visit for owner confirmation." };
+  }
+  if (appointment.status === "Awaiting owner confirmation" && payload.status === "Awaiting owner confirmation"
+    && (payload.scheduledDate !== appointment.scheduled_date || payload.assignedTo !== appointment.assigned_to)) {
+    return { error: "Return the appointment to Scheduled before changing its date or assigned Staff member." };
+  }
+  if (appointment.status === "Completed" && appointment.owner_confirmed_at && payload.status === "Completed"
+    && (payload.scheduledDate !== appointment.scheduled_date || payload.assignedTo !== appointment.assigned_to)) {
+    return { error: "Return the appointment to Scheduled before changing a confirmed appointment's date or assigned Staff member." };
+  }
   const { data: assignee, error: assigneeError } = await db.from("profiles")
     .select("role, status").eq("id", payload.assignedTo).maybeSingle();
   if (assigneeError) return { error: assigneeError.message };
@@ -487,7 +713,7 @@ export async function updateAppointment(
   }
   if (payload.status === "Scheduled") {
     const { data: conflicts, error: conflictError } = await db.from("appointments")
-      .select("id").eq("animal_id", appointment.animal_id).eq("status", "Scheduled").neq("id", id).limit(1);
+      .select("id").eq("animal_id", appointment.animal_id).in("status", ["Scheduled", "Awaiting owner confirmation"]).neq("id", id).limit(1);
     if (conflictError) return { error: conflictError.message };
     if (conflicts?.length) return { error: "This animal already has another active scheduled appointment." };
   }
@@ -505,6 +731,12 @@ export async function updateAppointment(
       scheduled_date: payload.scheduledDate,
       assigned_to: payload.assignedTo,
       notes: payload.notes.trim() || null,
+      ...(payload.status === "Scheduled" ? {
+        completion_submitted_at: null,
+        completion_submitted_by: null,
+        owner_confirmed_at: null,
+        owner_confirmed_by: null,
+      } : {}),
     })
     .eq("id", id)
     .select("updated_at")

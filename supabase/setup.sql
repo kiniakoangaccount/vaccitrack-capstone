@@ -287,10 +287,19 @@ create table if not exists public.appointments (
   scheduled_date date not null,
   status text not null default 'Scheduled',
   notes text,
+  completion_submitted_at timestamptz,
+  completion_submitted_by uuid references auth.users(id) on delete set null,
+  owner_confirmed_at timestamptz,
+  owner_confirmed_by uuid references auth.users(id) on delete set null,
   created_by uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.appointments add column if not exists completion_submitted_at timestamptz;
+alter table public.appointments add column if not exists completion_submitted_by uuid references auth.users(id) on delete set null;
+alter table public.appointments add column if not exists owner_confirmed_at timestamptz;
+alter table public.appointments add column if not exists owner_confirmed_by uuid references auth.users(id) on delete set null;
 
 create index if not exists appointments_scheduled_date_idx on public.appointments (scheduled_date);
 create index if not exists appointments_assigned_to_idx on public.appointments (assigned_to);
@@ -552,11 +561,11 @@ begin
     alter table public.notifications add constraint notifications_type_check
       check (type in ('info', 'warning', 'danger', 'success'));
   end if;
-  if not exists (select 1 from pg_constraint where conname = 'appointments_status_check') then
-    alter table public.appointments add constraint appointments_status_check
-      check (status in ('Scheduled', 'Completed', 'Cancelled', 'Missed'));
-  end if;
 end $$;
+
+alter table public.appointments drop constraint if exists appointments_status_check;
+alter table public.appointments add constraint appointments_status_check
+  check (status in ('Scheduled', 'Awaiting owner confirmation', 'Completed', 'Cancelled', 'Missed'));
 
 alter table public.audit_log drop constraint if exists audit_action_check;
 alter table public.audit_log add constraint audit_action_check

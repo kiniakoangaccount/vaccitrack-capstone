@@ -89,7 +89,7 @@ export default function UserGuidePage() {
             <span className="guide-step"><CalendarClock size={18} /></span>
             <div><h2>Planning and appointments</h2>
               <p><strong>Vaccination Planning</strong> in the Staff workspace and LGU Portal shows expired animals under immediate action and animals due from today through the next 90 days in the upcoming list.</p>
-              <p><strong>Staff can view appointments.</strong> The LGU account creates, edits, and removes appointments, assigns active Staff members, sets dates, and changes status (Scheduled, Completed, Missed, or Cancelled). Ask the LGU account to make an appointment change.</p>
+              <p><strong>The LGU account manages appointments.</strong> It schedules visits and assigns active Staff members. After the scheduled date, the assigned Staff member can submit a visit for owner confirmation. The linked pet owner confirms it from the Appointments page in their account, after which the appointment is marked Completed. The LGU appointment list shows the confirmation time; older appointments marked complete by LGU without an owner confirmation are identified as not owner-confirmed.</p>
             </div>
           </section>
 

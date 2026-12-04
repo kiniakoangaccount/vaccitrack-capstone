@@ -48,7 +48,8 @@ import { SmsComposer } from "@/app/_components/workspace/SmsComposer";
 import AnimalFilterBuilder from "@/app/_components/workspace/AnimalFilterBuilder";
 import { getTeamMembers, type TeamMember } from "@/app/_features/team/team-actions";
 import { getFeedbackList, type FeedbackItem } from "@/app/_features/feedback/feedback-actions";
-import { getAppointments, type AppointmentItem } from "@/app/_features/appointments/appointment-actions";
+import { getAppointments, submitAppointmentCompletion, type AppointmentItem } from "@/app/_features/appointments/appointment-actions";
+import OwnerAppointmentConfirmations from "@/app/_components/workspace/OwnerAppointmentConfirmations";
 import { getOwnProfilePictureUrl } from "@/app/_features/profile/profile-actions";
 import LocationSearch from "@/app/_components/maps/LocationSearch";
 import PurokSuggestionSearch from "@/app/_components/maps/PurokSuggestionSearch";
@@ -237,12 +238,37 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
   const [feedbackListError, setFeedbackListError] = useState("");
   const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
   const [appointmentError, setAppointmentError] = useState("");
+  const [appointmentActionError, setAppointmentActionError] = useState("");
+  const [appointmentActionBusyId, setAppointmentActionBusyId] = useState<number | null>(null);
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const notificationBellRef = useRef<HTMLButtonElement | null>(null);
   const notificationPanelRef = useRef<HTMLDivElement | null>(null);
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [showAccountMenu, setShowAccountMenu] = useState(false);
+
+  async function submitAppointmentForConfirmation(appointment: AppointmentItem) {
+    setAppointmentActionBusyId(appointment.id);
+    setAppointmentActionError("");
+    try {
+      const result = await submitAppointmentCompletion(appointment.id);
+      if (result.error) {
+        setAppointmentActionError(result.error);
+        return;
+      }
+      if (!result.submittedAt) {
+        setAppointmentActionError("The completion request was not recorded. Refresh and try again.");
+        return;
+      }
+      setAppointments((current) => current.map((item) => item.id === appointment.id
+        ? { ...item, status: "Awaiting owner confirmation", completionSubmittedAt: result.submittedAt ?? null }
+        : item));
+    } catch (cause: unknown) {
+      setAppointmentActionError(cause instanceof Error ? cause.message : "Could not submit the appointment for owner confirmation.");
+    } finally {
+      setAppointmentActionBusyId(null);
+    }
+  }
   const [activeReportTab, setActiveReportTab] = useState<ReportTabId>("all");
   const [selectedReportIds, setSelectedReportIds] = useState<ReportId[]>(["animals", "vaccinations", "maps", "pound"]);
   const [reportRange, setReportRange] = useState({ from: "2026-01-01", to: "2026-12-31" });
@@ -1351,7 +1377,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
           <button className={`nav-item ${activeTab === "Overview" ? "selected" : ""}`} onClick={() => selectTab("Overview")}><Activity size={17} /> Overview</button>
           {!isViewer && <button className={`nav-item ${activeTab === "Registry" ? "selected" : ""}`} onClick={() => selectTab("Registry")}><ClipboardList size={17} /> {isClient ? "My animals" : "Animal registry"} <span className="nav-count">{dashboardStats.registered}</span></button>}
           {isStaff && <button className={`nav-item ${activeTab === "Planning" ? "selected" : ""}`} onClick={() => selectTab("Planning")}><CalendarDays size={17} /> Vaccination planning</button>}
-          {isStaff && <button className={`nav-item ${activeTab === "Appointments" ? "selected" : ""}`} onClick={() => selectTab("Appointments")}><CalendarClock size={17} /> Appointments</button>}
+          {(isStaff || isClient) && <button className={`nav-item ${activeTab === "Appointments" ? "selected" : ""}`} onClick={() => selectTab("Appointments")}><CalendarClock size={17} /> Appointments</button>}
           {isStaff && <button className={`nav-item ${activeTab === "Reports" ? "selected" : ""}`} onClick={() => selectTab("Reports")}><FileText size={17} /> Reports</button>}
           {isStaff && <button className={`nav-item ${activeTab === "Risk" ? "selected" : ""}`} onClick={() => selectTab("Risk")}><ShieldCheck size={17} /> Risk analysis</button>}
           {isStaff && <button className={`nav-item ${activeTab === "Map" ? "selected" : ""}`} onClick={() => selectTab("Map")}><MapPin size={17} /> Coverage map</button>}
@@ -1416,10 +1442,33 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
             </div>)}
             {activeTab === "Planning" && (isStaff ? <div className="module-content"><div className="module-intro"><div><p className="eyebrow">PROGRAM PLANNING</p><h2>Vaccination plan</h2><p>Prioritize expired vaccinations and upcoming vaccination drives.</p></div><span className="module-chip"><CalendarDays size={14} /> 90-day scheduling window</span></div><div className="registry-filter-controls planning-location-filter"><LocationSearch label="Location" value={planningLocation} options={riskPurokNames} allLabel="All locations" placeholder="Search locations..." onChange={setPlanningLocation} /></div><div className="planning-grid"><div className="planning-list"><h3>Needs immediate action</h3>{planningAnimals.filter((animal) => animal.status === "Expired").map((animal) => <div className="planning-row" key={`overdue-${animal.id}`}><span className="planning-icon danger"><Bell size={15} /></span><span><strong>{animal.name}</strong><small>{animal.owner} · {animal.purok}</small></span><em>{animal.nextDue}</em></div>)}{planningAnimals.filter((animal) => animal.status === "Expired").length === 0 && <p className="module-muted"><CheckCircle2 size={16} /> No expired vaccinations.</p>}</div><div className="planning-list"><h3>Vaccinations due within 90 days</h3>{planningAnimals.filter((animal) => animal.status !== "Expired").map((animal) => <div className="planning-row" key={`due-${animal.id}`}><span className="planning-icon warn"><CalendarDays size={15} /></span><span><strong>{animal.name}</strong><small>{animal.owner} · {animal.purok}</small></span><em>{animal.nextDue}</em></div>)}</div></div></div> : <RoleBlocked role={userRole} message="Vaccination planning is only available for staff accounts." />)}
             {activeTab === "Appointments" && (isStaff ? <div className="module-content">
-              <div className="module-intro"><div><p className="eyebrow">CLINIC WORKFLOW</p><h2>Vaccination appointments</h2><p>Appointments are read-only for Staff. Contact the LGU account to schedule, update, or remove one.</p></div></div>
+              <div className="module-intro"><div><p className="eyebrow">CLINIC WORKFLOW</p><h2>Vaccination appointments</h2><p>Submit completed visits for owner confirmation. The LGU manages scheduling and can see the owner verification status.</p></div></div>
               {appointmentError && <p className="form-error" role="alert">{appointmentError}</p>}
-              <div className="table-wrap module-table"><table><thead><tr><th>Animal</th><th>Owner</th><th>Assigned to</th><th>Scheduled date</th><th>Status</th></tr></thead><tbody>{appointments.map((appointment) => <tr key={`appt-${appointment.id}`}><td>{appointment.animalName}</td><td>{appointment.ownerName}</td><td>{appointment.assignedName}</td><td>{formatVaccineDate(appointment.scheduledDate)}</td><td><span className={`status ${appointment.status === "Completed" ? "status-good" : appointment.status === "Missed" ? "status-danger" : appointment.status === "Cancelled" ? "status-neutral" : "status-warn"}`}><i />{appointment.status}</span></td></tr>)}</tbody></table>{appointments.length === 0 && <div className="empty-state">No appointments scheduled yet.</div>}</div>
-            </div> : <RoleBlocked role={userRole} message="Appointments are only available for staff accounts." />)}
+              {appointmentActionError && <p className="form-error" role="alert">{appointmentActionError}</p>}
+              <div className="table-wrap module-table"><table><thead><tr><th>Animal</th><th>Owner</th><th>Assigned to</th><th>Scheduled date</th><th>Status</th><th>Action</th></tr></thead><tbody>{appointments.map((appointment) => {
+                const isAssignedStaff = appointment.assignedTo === authUser?.id;
+                const canSubmit = isAssignedStaff && appointment.status === "Scheduled" && appointment.scheduledDate <= todayLocalIso();
+                return <tr key={`appt-${appointment.id}`}>
+                  <td>{appointment.animalName}</td>
+                  <td>{appointment.ownerName}</td>
+                  <td>{appointment.assignedName}</td>
+                  <td>{formatVaccineDate(appointment.scheduledDate)}</td>
+                  <td><span className={`status ${appointment.status === "Completed" ? "status-good" : appointment.status === "Missed" || appointment.status === "Cancelled" ? "status-danger" : "status-warn"}`}><i />{appointment.status}</span></td>
+                  <td>{canSubmit
+                    ? appointment.ownerCanConfirm
+                      ? <button className="appointment-confirm-button" type="button" disabled={appointmentActionBusyId !== null} onClick={() => void submitAppointmentForConfirmation(appointment)}>{appointmentActionBusyId === appointment.id ? "Submitting…" : "Request owner confirmation"}</button>
+                      : <small>Owner needs an active client account</small>
+                    : isAssignedStaff && appointment.status === "Awaiting owner confirmation"
+                      ? "Waiting for owner"
+                      : isAssignedStaff && appointment.status === "Scheduled"
+                        ? "Available on scheduled date"
+                        : "—"}</td>
+                </tr>;
+              })}</tbody></table>{appointments.length === 0 && <div className="empty-state">No appointments scheduled yet.</div>}</div>
+            </div> : isClient ? <div className="module-content">
+              <div className="module-intro"><div><p className="eyebrow">OWNER CONFIRMATION</p><h2>Your appointments</h2><p>Confirm a BHW-reported vaccination visit only if it took place.</p></div></div>
+              <OwnerAppointmentConfirmations />
+            </div> : <RoleBlocked role={userRole} message="Appointments are only available for Staff and pet owners." />)}
             {activeTab === "Reports" && (isStaff ? (
               <div className="module-content report-module">
                 <div className="module-intro">

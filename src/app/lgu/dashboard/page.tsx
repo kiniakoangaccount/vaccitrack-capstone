@@ -186,7 +186,7 @@ export default async function LguDashboardPage({
 
   if (supaCfg && tab === "appointments") {
     const [appointmentResult, animalResult, staffResult] = await Promise.all([
-      db!.from("appointments").select("id, animal_id, assigned_to, scheduled_date, status, notes, created_at").order("scheduled_date"),
+      db!.from("appointments").select("id, animal_id, assigned_to, scheduled_date, status, notes, created_at, completion_submitted_at, owner_confirmed_at").order("scheduled_date"),
       db!.from("animals").select("id, name, owner_name").order("name"),
       db!.from("profiles").select("id, full_name").eq("role", "staff").eq("status", "active").order("full_name"),
     ]);
@@ -213,6 +213,9 @@ export default async function LguDashboardPage({
       status: row.status as AppointmentItem["status"],
       notes: row.notes,
       createdAt: row.created_at,
+      completionSubmittedAt: row.completion_submitted_at,
+      ownerConfirmedAt: row.owner_confirmed_at,
+      ownerCanConfirm: false,
     }));
   }
 

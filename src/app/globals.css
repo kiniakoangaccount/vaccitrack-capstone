@@ -1830,6 +1830,19 @@ form input[type="radio"] { accent-color: var(--green); }
 .dashboard-vaccination-legend-row small { min-width: 38px; color: var(--muted); text-align: right; }
 .dashboard-vaccination-dot { width: 9px; height: 9px; border-radius: 50%; }
 .dashboard-vaccination-legend > p { margin: 3px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.owner-appointments { display: grid; gap: 12px; }
+.owner-appointments .form-error { grid-column: auto; }
+.owner-appointment-card { display: grid; gap: 9px; padding: 15px; background: var(--white); border: 1px solid var(--line); border-radius: 8px; }
+.owner-appointment-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.owner-appointment-heading strong, .owner-appointment-heading small { display: block; }
+.owner-appointment-heading strong { color: var(--ink); font-size: 17px; }
+.owner-appointment-heading small { margin-top: 3px; color: var(--muted); font-size: 13px; }
+.owner-appointment-card p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.owner-appointment-card .primary-button { width: fit-content; }
+.owner-appointment-card .owner-appointment-confirmed { color: var(--green-dark); font-weight: 700; }
+.appointment-confirm-button { padding: 7px 9px; color: var(--green-dark); background: #eaf5ee; border: 1px solid #cce5d0; border-radius: 5px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.appointment-confirm-button:hover { background: #dcefe1; }
+.appointment-confirm-button:disabled { cursor: wait; opacity: .65; }
 .risk-summary-groups { display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: 10px; margin: 0 0 16px; }
 .risk-summary-group { min-width: 0; padding: 11px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
 .risk-summary-group > h3 { margin: 0 0 9px; color: var(--muted); font-size: 12px; font-weight: 750; letter-spacing: .7px; text-transform: uppercase; }
@@ -1849,4 +1862,6 @@ form input[type="radio"] { accent-color: var(--green); }
   .dashboard-vaccination-legend-row { grid-template-columns: 9px minmax(0, 1fr) auto auto; gap: 6px; font-size: 12px; }
   .dashboard-vaccination-legend-row strong { font-size: 13px; }
   .dashboard-vaccination-legend-row small { min-width: 31px; font-size: 11px; }
+  .owner-appointment-heading { flex-direction: column; align-items: flex-start; }
+  .owner-appointment-card .primary-button { width: 100%; min-height: 46px; justify-content: center; }
 }
