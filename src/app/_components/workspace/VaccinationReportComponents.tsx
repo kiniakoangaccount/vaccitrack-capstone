@@ -64,20 +64,24 @@ export function ReportExportMenu({
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+    const isWord = format === "word";
     const reportHtml = selectedReports.map((report) => {
       const metrics = report.metrics.map((metric) => `<tr><th>${escapeHtml(metric.label)}</th><td>${escapeHtml(metric.value)}</td></tr>`).join("");
       const tables = report.tables.map((table) => {
         const headers = table.headers.map((header) => `<th>${escapeHtml(header)}</th>`).join("");
+        const columns = table.headers.map(() => "<col>").join("");
+        const columnGroup = isWord ? "" : `<colgroup>${columns}</colgroup>`;
         const rows = table.rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`).join("");
         const emptyRow = `<tr><td colspan="${table.headers.length}">${escapeHtml(table.emptyMessage)}</td></tr>`;
-        return `<div class="table-block"><h3>${escapeHtml(table.title)}</h3><table><thead><tr>${headers}</tr></thead><tbody>${rows || emptyRow}</tbody></table></div>`;
+        return `<div class="table-block"><h3>${escapeHtml(table.title)}</h3><table>${columnGroup}<thead><tr>${headers}</tr></thead><tbody>${rows || emptyRow}</tbody></table></div>`;
       }).join("");
-      return `<section class="report-section"><h2>${escapeHtml(report.title)}</h2><p class="description">${escapeHtml(report.description)}</p><table class="metrics"><tbody>${metrics}</tbody></table>${tables}</section>`;
+      const metricColumns = isWord ? "" : "<colgroup><col><col></colgroup>";
+      return `<section class="report-section"><h2>${escapeHtml(report.title)}</h2><p class="description">${escapeHtml(report.description)}</p><table class="metrics">${metricColumns}<tbody>${metrics}</tbody></table>${tables}</section>`;
     }).join("");
     const title = selectedReports.length === 1 ? selectedReports[0].title : "Animal Health Reports";
     const generatedAt = new Date().toLocaleString();
     const period = selectedReportIds.includes("vaccinations") ? `<p><strong>Vaccination period:</strong> ${escapeHtml(reportPeriod)}</p>` : "";
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>
+    const html = `<!doctype html><html${isWord ? "" : ' class="excel-export"'}><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>
       @page{size:A4 landscape;margin:14mm 12mm}
       *{box-sizing:border-box}
       body{margin:0;font:10pt/1.45 Arial,sans-serif;color:#24372d}
@@ -96,6 +100,10 @@ export function ReportExportMenu({
       .metrics{width:auto;margin:10px 0 16px}
       .metrics th{width:180px;background:#eef4ef}
       table{border-collapse:collapse;width:100%;margin:8px 0 18px;table-layout:auto;font-size:8pt}
+      .excel-export col{mso-width-source:auto}
+      .excel-export tr{mso-height-source:auto}
+      .excel-export table{width:auto}
+      .excel-export .metrics th{width:auto}
       thead{display:table-header-group}
       th,td{padding:5px 6px;border:1px solid #c8d3ca;text-align:left;vertical-align:top;overflow-wrap:anywhere}
       th{background:#eaf1eb;color:#30463a;font-weight:700}
@@ -109,7 +117,6 @@ export function ReportExportMenu({
       <div class="generated">Generated<br>${escapeHtml(generatedAt)}</div></header>
       ${reportHtml}
     </body></html>`;
-    const isWord = format === "word";
     const blob = new Blob(["\ufeff", html], { type: isWord ? "application/msword;charset=utf-8" : "application/vnd.ms-excel;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
