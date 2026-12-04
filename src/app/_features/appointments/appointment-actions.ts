@@ -269,10 +269,7 @@ export async function confirmAutomaticAppointmentSchedule(
     .select("id, animal_id, assigned_to, scheduled_date, created_at");
   if (insertError) return { error: insertError.message };
 
-  const [{ data: animals }, { data: staff }] = await Promise.all([
-    db.from("animals").select("id, name, user_id").in("id", animalIds),
-    db.from("profiles").select("id").eq("role", "staff").eq("status", "active"),
-  ]);
+  const { data: animals } = await db.from("animals").select("id, name, user_id").in("id", animalIds);
   const animalById = new Map((animals ?? []).map((animal) => [animal.id, animal]));
   const notificationRows: InAppNotification[] = [];
   for (const appointment of created ?? []) {
@@ -293,16 +290,6 @@ export async function confirmAutomaticAppointmentSchedule(
       type: "info",
       dedupe_key: `appointment:${eventKey}:assignee`,
     });
-    for (const member of staff ?? []) {
-      if (member.id === animal?.user_id || member.id === appointment.assigned_to) continue;
-      notificationRows.push({
-        user_id: member.id,
-        title: "New vaccination appointment",
-        message: `${animal?.name ?? "An animal"}'s vaccination appointment is scheduled for ${date}.`,
-        type: "info",
-        dedupe_key: `appointment:${eventKey}:staff:${member.id}`,
-      });
-    }
   }
   if (notificationRows.length) {
     const { error: notificationError } = await db.from("notifications").insert(notificationRows);
@@ -319,7 +306,6 @@ async function notifyAppointmentParticipants(
     animalName: string;
     ownerId: string | null;
     assignedTo: string;
-    actorId: string | null;
     scheduledDate: string;
     status: AppointmentStatus;
     updatedAt: string;
@@ -327,7 +313,6 @@ async function notifyAppointmentParticipants(
     created: boolean;
   },
 ) {
-  const { data: staff } = await db.from("profiles").select("id").eq("role", "staff").eq("status", "active");
   const date = formatAppointmentDate(input.scheduledDate);
   const eventKey = `${input.appointmentId}:${input.updatedAt}`;
   const notifications: InAppNotification[] = [];
@@ -362,34 +347,21 @@ async function notifyAppointmentParticipants(
     });
   }
 
-  for (const member of staff ?? []) {
-    if (member.id === input.actorId || member.id === input.ownerId || member.id === input.assignedTo) continue;
-    notifications.push({
-      user_id: member.id,
-      title: input.created ? "New vaccination appointment" : input.rescheduled ? "Vaccination appointment rescheduled" : "Vaccination appointment updated",
-      message: input.created
-        ? `${input.animalName}'s vaccination appointment is scheduled for ${date}.`
-        : `${input.animalName}'s appointment is ${input.status.toLowerCase()} for ${date}.`,
-      type: input.status === "Cancelled" || input.status === "Missed" ? "warning" : "info",
-      dedupe_key: `appointment:${eventKey}:staff:${member.id}`,
-    });
-  }
-
   const errors = await insertInAppNotifications(db, notifications);
   if (errors.length) console.error("Could not save appointment notifications:", errors.join("; "));
 }
 
-// Staff can read appointments; only the separate LGU portal can manage them.
+// Staff can read their assigned appointments; only the separate LGU portal can manage them.
 export async function getAppointments(): Promise<{ items?: AppointmentItem[]; error?: string }> {
   const result = await requireAppointmentReader();
   if ("error" in result) return { error: result.error };
-  const { db } = result;
+  const { db, userId } = result;
 
-  const query = db
+  let query = db
     .from("appointments")
-    .select("id, animal_id, assigned_to, scheduled_date, status, notes, created_at, completion_submitted_at, owner_confirmed_at")
-    .order("scheduled_date", { ascending: true });
-  const { data, error } = await query;
+    .select("id, animal_id, assigned_to, scheduled_date, status, notes, created_at, completion_submitted_at, owner_confirmed_at");
+  if (userId) query = query.eq("assigned_to", userId);
+  const { data, error } = await query.order("scheduled_date", { ascending: true });
   if (error) return { error: error.message };
 
   const rows = data ?? [];
@@ -659,7 +631,6 @@ export async function createAppointment(payload: {
     animalName: animal.name,
     ownerId: animal.user_id,
     assignedTo: payload.assignedTo,
-    actorId: null,
     scheduledDate: payload.scheduledDate,
     status: "Scheduled",
     updatedAt: `${payload.scheduledDate}:${data.id}`,
@@ -755,7 +726,6 @@ export async function updateAppointment(
       animalName: animal.name,
       ownerId: animal.user_id,
       assignedTo: payload.assignedTo,
-      actorId: null,
       scheduledDate: payload.scheduledDate,
       status: payload.status,
       updatedAt: updated.updated_at,

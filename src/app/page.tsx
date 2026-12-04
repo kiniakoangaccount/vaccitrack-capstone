@@ -1476,7 +1476,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                         ? "Available on scheduled date"
                         : "—"}</td>
                 </tr>;
-              })}</tbody></table>{appointments.length === 0 && <div className="empty-state">No appointments scheduled yet.</div>}</div>
+              })}</tbody></table>{appointments.length === 0 && <div className="empty-state">No appointments are assigned to you yet.</div>}</div>
             </div> : isClient ? <div className="module-content">
               <div className="module-intro"><div><p className="eyebrow">OWNER CONFIRMATION</p><h2>Your appointments</h2><p>Confirm a BHW-reported vaccination visit only if it took place.</p></div></div>
               <OwnerAppointmentConfirmations />

@@ -827,11 +827,14 @@ create policy "Users can read own animal vaccination history"
 drop policy if exists "Staff can manage appointments" on public.appointments;
 drop policy if exists "Admins can manage appointments" on public.appointments;
 drop policy if exists "Staff can read appointments" on public.appointments;
-create policy "Staff can read appointments"
-  on public.appointments for select to authenticated
-  using (exists (select 1 from public.profiles where id = auth.uid() and role = 'staff'));
-
 drop policy if exists "Assigned BHW can view appointments" on public.appointments;
+drop policy if exists "Assigned Staff can read appointments" on public.appointments;
+create policy "Assigned Staff can read appointments"
+  on public.appointments for select to authenticated
+  using (
+    assigned_to = auth.uid()
+    and exists (select 1 from public.profiles where id = auth.uid() and role = 'staff')
+  );
 
 drop policy if exists "Users can read own animal appointments" on public.appointments;
 create policy "Users can read own animal appointments"
@@ -840,6 +843,8 @@ create policy "Users can read own animal appointments"
     select 1 from public.animals
     where animals.id = appointments.animal_id
       and animals.user_id = auth.uid()
+  ) and exists (
+    select 1 from public.profiles where id = auth.uid() and role = 'client'
   ));
 
 -- Clients submit feedback, Staff can read it, and LGU manages its status.
@@ -1302,17 +1307,17 @@ end $$;
 -- Source: .\supabase\migrations\20261126_admin_only_appointment_scheduling.sql
 -- ============================================================================
 
--- Staff can read appointments; only the separate LGU portal can manage them.
+-- Staff can read their assigned appointments; only the separate LGU portal can manage them.
 drop policy if exists "Staff can manage appointments" on public.appointments;
 drop policy if exists "Admins can manage appointments" on public.appointments;
 drop policy if exists "Staff can read appointments" on public.appointments;
-create policy "Staff can read appointments"
+drop policy if exists "Assigned BHW can view appointments" on public.appointments;
+drop policy if exists "Assigned Staff can read appointments" on public.appointments;
+create policy "Assigned Staff can read appointments"
   on public.appointments for select to authenticated
   using (exists (
     select 1 from public.profiles where id = auth.uid() and role = 'staff'
-  ));
-
-drop policy if exists "Assigned BHW can view appointments" on public.appointments;
+  ) and assigned_to = auth.uid());
 
 
 -- ============================================================================
@@ -1451,3 +1456,27 @@ after insert or update of next_due_date, vaccinated on public.animals
 for each row execute function public.notify_vaccination_schedule();
 
 drop function if exists public.is_admin();
+
+-- Source: .\supabase\migrations\20261204_assigned_staff_appointments_only.sql
+-- ============================================================================
+
+drop policy if exists "Staff can read appointments" on public.appointments;
+drop policy if exists "Assigned BHW can view appointments" on public.appointments;
+drop policy if exists "Assigned Staff can read appointments" on public.appointments;
+create policy "Assigned Staff can read appointments"
+  on public.appointments for select to authenticated
+  using (
+    assigned_to = auth.uid()
+    and exists (select 1 from public.profiles where id = auth.uid() and role = 'staff')
+  );
+drop policy if exists "Users can read own animal appointments" on public.appointments;
+create policy "Users can read own animal appointments"
+  on public.appointments for select to authenticated
+  using (
+    exists (
+      select 1 from public.animals
+      where animals.id = appointments.animal_id
+        and animals.user_id = auth.uid()
+    )
+    and exists (select 1 from public.profiles where id = auth.uid() and role = 'client')
+  );
