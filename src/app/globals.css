@@ -1813,6 +1813,23 @@ form input[type="radio"] { accent-color: var(--green); }
 .overview-stat-group-heading p { margin: 0; color: var(--muted); font-size: 13px; }
 .overview-status-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 0; }
 .overview-followup-grid { grid-template-columns: minmax(220px, 290px); margin-bottom: 0; }
+.dashboard-vaccination-panel { margin-bottom: 19px; }
+.dashboard-vaccination-content { display: grid; grid-template-columns: 150px minmax(0, 560px); align-items: center; gap: 24px; }
+.dashboard-vaccination-donut svg { display: block; width: 100%; }
+.dashboard-vaccination-track, .dashboard-vaccination-segment { fill: none; stroke-width: 11; }
+.dashboard-vaccination-track { stroke: var(--line); }
+.dashboard-vaccination-segment { stroke-linecap: butt; }
+.dashboard-vaccination-segment.current, .dashboard-vaccination-dot.current { stroke: var(--green); background: var(--green); }
+.dashboard-vaccination-segment.expired, .dashboard-vaccination-dot.expired { stroke: var(--amber); background: var(--amber); }
+.dashboard-vaccination-segment.never, .dashboard-vaccination-dot.never { stroke: var(--red); background: var(--red); }
+.dashboard-vaccination-value { fill: var(--ink); font-size: 19px; font-weight: 750; }
+.dashboard-vaccination-caption { fill: var(--muted); font-size: 8px; }
+.dashboard-vaccination-legend { display: grid; gap: 11px; }
+.dashboard-vaccination-legend-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto; align-items: center; gap: 10px; color: var(--ink); font-size: 14px; }
+.dashboard-vaccination-legend-row strong { font-size: 15px; }
+.dashboard-vaccination-legend-row small { min-width: 38px; color: var(--muted); text-align: right; }
+.dashboard-vaccination-dot { width: 9px; height: 9px; border-radius: 50%; }
+.dashboard-vaccination-legend > p { margin: 3px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .risk-summary-groups { display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: 10px; margin: 0 0 16px; }
 .risk-summary-group { min-width: 0; padding: 11px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
 .risk-summary-group > h3 { margin: 0 0 9px; color: var(--muted); font-size: 12px; font-weight: 750; letter-spacing: .7px; text-transform: uppercase; }
@@ -1828,4 +1845,8 @@ form input[type="radio"] { accent-color: var(--green); }
   .overview-stat-group-heading p { margin-top: 3px; }
   .overview-followup-grid { grid-template-columns: minmax(0, 1fr); }
   .risk-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashboard-vaccination-content { grid-template-columns: 112px minmax(0, 1fr); gap: 14px; }
+  .dashboard-vaccination-legend-row { grid-template-columns: 9px minmax(0, 1fr) auto auto; gap: 6px; font-size: 12px; }
+  .dashboard-vaccination-legend-row strong { font-size: 13px; }
+  .dashboard-vaccination-legend-row small { min-width: 31px; font-size: 11px; }
 }

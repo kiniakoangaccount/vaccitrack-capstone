@@ -773,6 +773,33 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
     dueSoon: animalRecords.filter((animal) => animal.status === "Due soon").length,
     overdue: animalRecords.filter(isExpiredVaccination).length,
   }), [animalRecords]);
+  const dashboardVaccinationPercent = dashboardStats.registered
+    ? Math.round((dashboardStats.vaccinated / dashboardStats.registered) * 100)
+    : 0;
+  const dashboardVaccinationSegments = useMemo(() => {
+    const circumference = 2 * Math.PI * 50;
+    const categories = [
+      { id: "current", label: "Current vaccination", count: dashboardStats.vaccinated },
+      { id: "expired", label: "Expired vaccination", count: dashboardStats.overdue },
+      { id: "never", label: "Never vaccinated", count: dashboardStats.unvaccinated },
+    ];
+    let offset = 0;
+    return categories.map((category) => {
+      const length = dashboardStats.registered > 0
+        ? (category.count / dashboardStats.registered) * circumference
+        : 0;
+      const segment = {
+        ...category,
+        dashArray: `${length} ${circumference - length}`,
+        dashOffset: -offset,
+        percent: dashboardStats.registered
+          ? Math.round((category.count / dashboardStats.registered) * 100)
+          : 0,
+      };
+      offset += length;
+      return segment;
+    });
+  }, [dashboardStats]);
 
   const riskRows = useMemo(() => buildPurokRiskRows(animalRecords, riskPurokNames), [animalRecords, riskPurokNames]);
   const dashboardRiskRows = useMemo(() => [...riskRows].sort((a, b) => b.unvaccinatedRate - a.unvaccinatedRate || b.unvaccinated - a.unvaccinated).slice(0, 5), [riskRows]);
@@ -1583,6 +1610,51 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
               </div>
             </section>
           </div>
+
+          {isStaff && <section className="panel dashboard-vaccination-panel" aria-labelledby="dashboard-vaccination-heading">
+            <div className="panel-heading">
+              <div>
+                <h2 id="dashboard-vaccination-heading">Vaccination status breakdown</h2>
+                <p>Current, expired, and never-vaccinated animal records</p>
+              </div>
+            </div>
+            <div className="dashboard-vaccination-content">
+              <div className="dashboard-vaccination-donut">
+                <svg
+                  viewBox="0 0 120 120"
+                  role="img"
+                  aria-label={`Vaccination status: ${dashboardStats.vaccinated} current, ${dashboardStats.overdue} expired, and ${dashboardStats.unvaccinated} never vaccinated, out of ${dashboardStats.registered} registered animals`}
+                >
+                  <circle className="dashboard-vaccination-track" cx="60" cy="60" r="50" />
+                  {dashboardVaccinationSegments.map((segment) => (
+                    <circle
+                      key={segment.id}
+                      className={`dashboard-vaccination-segment ${segment.id}`}
+                      cx="60"
+                      cy="60"
+                      r="50"
+                      transform="rotate(-90 60 60)"
+                      strokeDasharray={segment.dashArray}
+                      strokeDashoffset={segment.dashOffset}
+                    />
+                  ))}
+                  <text className="dashboard-vaccination-value" x="60" y="58" textAnchor="middle">{dashboardVaccinationPercent}%</text>
+                  <text className="dashboard-vaccination-caption" x="60" y="75" textAnchor="middle">current</text>
+                </svg>
+              </div>
+              <div className="dashboard-vaccination-legend">
+                {dashboardVaccinationSegments.map((segment) => (
+                  <div className="dashboard-vaccination-legend-row" key={`legend-${segment.id}`}>
+                    <span className={`dashboard-vaccination-dot ${segment.id}`} aria-hidden="true" />
+                    <span>{segment.label}</span>
+                    <strong>{segment.count}</strong>
+                    <small>{segment.percent}%</small>
+                  </div>
+                ))}
+                <p>Current includes animals that are up to date or due within 30 days. Due-soon animals are also listed under Upcoming follow-up.</p>
+              </div>
+            </div>
+          </section>}
 
           {isStaff && <div className="section-grid dashboard-insights-grid"><section className="panel dashboard-insight-panel"><div className="panel-heading"><div><h2>Upcoming appointments</h2><p>Scheduled visits from the live appointment list</p></div><button className="text-button" onClick={() => setActiveTab("Appointments")}>View all <ArrowRight size={15} aria-hidden="true" /></button></div>{dashboardAppointments.length === 0 ? <p className="module-muted"><CalendarClock size={16} /> No upcoming appointments scheduled.</p> : <div className="purok-list">{dashboardAppointments.map((appointment) => <div className="planning-row" key={`dashboard-appt-${appointment.id}`}><span className="planning-icon warn"><CalendarDays size={15} /></span><span><strong>{appointment.animalName}</strong><small>{appointment.ownerName} · Assigned to {appointment.assignedName}</small></span><em>{formatVaccineDate(appointment.scheduledDate)}</em></div>)}</div>}</section><section className="panel dashboard-insight-panel"><div className="panel-heading"><div><h2>Never vaccinated by purok</h2><p>Highest never-vaccinated share, based on registered animals</p></div><button className="text-button" onClick={() => setActiveTab("Risk")}>View risk <ArrowRight size={15} aria-hidden="true" /></button></div>{dashboardRiskRows.length === 0 ? <p className="module-muted">No purok data available.</p> : <div className="purok-list">{dashboardRiskRows.map((row) => <div className="coverage-row dashboard-risk-row" key={row.purok}><div className="coverage-meta"><span>{row.purok}</span><strong>{row.unvaccinated} / {row.total} <em>{row.unvaccinatedRate}%</em></strong></div><div className="progress"><span style={{ width: `${row.unvaccinatedRate}%` }} /></div></div>)}</div>}</section></div>}
 
