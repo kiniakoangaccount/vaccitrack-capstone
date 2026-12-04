@@ -1407,6 +1407,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                     selectedReportIds={selectedReportIds}
                     onSelectedReportIdsChange={setSelectedReportIds}
                     rangeInvalid={reportRange.to < reportRange.from}
+                    reportPeriod={`${reportRange.from} to ${reportRange.to}`}
                     onPrint={printReport}
                   />
                 </div>
@@ -1461,7 +1462,18 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                   </div>
                 )}
                 <div className="print-selected-reports">
+                  <header className="print-report-header">
+                    <div className="print-report-brand">VACCITRACK<span>Barangay Estefania · Animal Health</span></div>
+                    <div>
+                      <p className="print-report-kicker">ANIMAL HEALTH OPERATIONS</p>
+                      <h1>{selectedReportIds.length === 1 ? reportSections.find((report) => report.id === selectedReportIds[0])?.title : "Animal Health Reports"}</h1>
+                      <p>Selected sections: {reportSections.filter((report) => selectedReportIds.includes(report.id)).map((report) => report.title).join(", ")}</p>
+                      {selectedReportIds.includes("vaccinations") && <p>Vaccination period: {reportRange.from} to {reportRange.to}</p>}
+                    </div>
+                    <time>Generated {new Date().toLocaleString()}</time>
+                  </header>
                   {reportSections.filter((report) => selectedReportIds.includes(report.id)).map((report) => <ReportSectionView key={`print-${report.id}`} report={report} />)}
+                  <footer className="print-report-footer">VacciTrack · Barangay Estefania · Generated {new Date().toLocaleDateString()}</footer>
                 </div>
               </div>
             ) : <RoleBlocked role={userRole} message="Reports are only available for staff accounts." />)}

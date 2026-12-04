@@ -38,12 +38,14 @@ export function ReportExportMenu({
   selectedReportIds,
   onSelectedReportIdsChange,
   rangeInvalid,
+  reportPeriod,
   onPrint,
 }: {
   reports: ReportData[];
   selectedReportIds: ReportId[];
   onSelectedReportIdsChange: (reportIds: ReportId[]) => void;
   rangeInvalid: boolean;
+  reportPeriod: string;
   onPrint: () => void;
 }) {
   const selectedReports = reports.filter((report) => selectedReportIds.includes(report.id));
@@ -68,12 +70,45 @@ export function ReportExportMenu({
         const headers = table.headers.map((header) => `<th>${escapeHtml(header)}</th>`).join("");
         const rows = table.rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`).join("");
         const emptyRow = `<tr><td colspan="${table.headers.length}">${escapeHtml(table.emptyMessage)}</td></tr>`;
-        return `<h3>${escapeHtml(table.title)}</h3><table><thead><tr>${headers}</tr></thead><tbody>${rows || emptyRow}</tbody></table>`;
+        return `<div class="table-block"><h3>${escapeHtml(table.title)}</h3><table><thead><tr>${headers}</tr></thead><tbody>${rows || emptyRow}</tbody></table></div>`;
       }).join("");
-      return `<section><h2>${escapeHtml(report.title)}</h2><p>${escapeHtml(report.description)}</p><table><tbody>${metrics}</tbody></table>${tables}</section>`;
-    }).join("<hr>");
-    const title = selectedReports.length === 1 ? selectedReports[0].title : "Selected VacciTrack reports";
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font-family:Arial,sans-serif;color:#20352b}h1{font-size:24px}h2{font-size:20px;margin-top:28px}h3{font-size:16px;margin-top:20px}p{color:#53685d}table{border-collapse:collapse;width:100%;margin:12px 0 18px}th,td{border:1px solid #cbd8cf;padding:7px;text-align:left}th{background:#edf4ee}section{page-break-inside:avoid}</style></head><body><h1>${escapeHtml(title)}</h1><p>Generated ${escapeHtml(new Date().toLocaleDateString())}</p>${reportHtml}</body></html>`;
+      return `<section class="report-section"><h2>${escapeHtml(report.title)}</h2><p class="description">${escapeHtml(report.description)}</p><table class="metrics"><tbody>${metrics}</tbody></table>${tables}</section>`;
+    }).join("");
+    const title = selectedReports.length === 1 ? selectedReports[0].title : "Animal Health Reports";
+    const generatedAt = new Date().toLocaleString();
+    const period = selectedReportIds.includes("vaccinations") ? `<p><strong>Vaccination period:</strong> ${escapeHtml(reportPeriod)}</p>` : "";
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>
+      @page{size:A4 landscape;margin:14mm 12mm}
+      *{box-sizing:border-box}
+      body{margin:0;font:10pt/1.45 Arial,sans-serif;color:#24372d}
+      .report-header{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;padding-bottom:16px;border-bottom:3px solid #326b50}
+      .brand{color:#326b50;font-size:12pt;font-weight:700;letter-spacing:1px}
+      .brand small{display:block;margin-top:4px;color:#68786e;font-size:8pt;font-weight:400;letter-spacing:0}
+      h1{margin:0;font-size:22pt;line-height:1.15}
+      .report-meta{margin-top:8px;color:#58695f;font-size:9pt}
+      .report-meta p{margin:2px 0}
+      .generated{color:#64736a;text-align:right;font-size:8pt;white-space:nowrap}
+      .report-section{margin-top:22px;break-inside:auto;page-break-inside:auto}
+      .report-section+.report-section{break-before:page;page-break-before:always}
+      h2{margin:0 0 4px;color:#2f5f47;font-size:16pt}
+      h3{margin:0 0 7px;color:#3f5548;font-size:11pt}
+      .description{margin:0 0 10px;color:#58695f}
+      .metrics{width:auto;margin:10px 0 16px}
+      .metrics th{width:180px;background:#eef4ef}
+      table{border-collapse:collapse;width:100%;margin:8px 0 18px;table-layout:auto;font-size:8pt}
+      thead{display:table-header-group}
+      th,td{padding:5px 6px;border:1px solid #c8d3ca;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+      th{background:#eaf1eb;color:#30463a;font-weight:700}
+      tr{break-inside:avoid;page-break-inside:avoid}
+      .table-block{break-inside:auto;page-break-inside:auto}
+      .table-block h3{break-after:avoid;page-break-after:avoid}
+      @media screen{body{max-width:1100px;margin:32px auto;padding:0 28px}.report-header{padding:24px;background:#f4f8f4}.report-section{padding:0 24px}}
+    </style></head><body>
+      <header class="report-header"><div class="brand">VACCITRACK<small>Barangay Estefania · Animal Health</small></div>
+      <div><h1>${escapeHtml(title)}</h1><div class="report-meta"><p>Selected sections: ${escapeHtml(selectedReports.map((report) => report.title).join(", "))}</p>${period}</div></div>
+      <div class="generated">Generated<br>${escapeHtml(generatedAt)}</div></header>
+      ${reportHtml}
+    </body></html>`;
     const isWord = format === "word";
     const blob = new Blob(["\ufeff", html], { type: isWord ? "application/msword;charset=utf-8" : "application/vnd.ms-excel;charset=utf-8" });
     const url = URL.createObjectURL(blob);

@@ -58,7 +58,7 @@ export default function UserGuidePage() {
                 <div><strong>Client</strong><p>View your own animal records, submit animal information, review vaccination details, receive notices, and send feedback.</p></div>
                 <div><strong>Staff</strong><p>Manage animal records and vaccination history, view appointments, team accounts, feedback, purok and vaccine lists, and send reminders or SMS. Appointments, reference lists, user accounts, invitations, and feedback status are managed by the LGU account.</p></div>
                 <div><strong>Viewer</strong><p>View limited overview information and submit feedback.</p></div>
-                <div><strong>LGU account</strong><p>Sign in to the separate LGU Portal at <code>/lgu</code> to manage accounts and approvals, invitations, appointments, purok and vaccine lists, and feedback. The LGU account can also view audit logs, send messages, and manage map data. It has separate credentials from Staff accounts.</p></div>
+                <div><strong>LGU account</strong><p>Sign in to the separate LGU Portal at <code>/lgu</code> to manage accounts and approvals, invitations, appointments, reference lists, feedback, audit logs, and messages. The portal also includes the BHW animal registry, vaccination planning, reports, risk analysis, map, stray/pound tracking, and team directory. It has separate credentials from Staff accounts.</p></div>
               </div>
             </div>
           </section>
@@ -68,7 +68,7 @@ export default function UserGuidePage() {
             <div><h2>Animal records</h2>
               <p>Open <strong>Animal registry</strong> (clients see <strong>My animals</strong>). Use <strong>New record</strong> to enter the animal and owner details, choose the purok, and add available vaccination information. Location coordinates, a photo, and notes can also be included where the form allows them.</p>
               <p>Use the search bar to find an animal by name, owner, purok, or species. Choose filters to narrow by breed, species, owner, location, or pet/stray classification. Purok suggestions appear as you type a location keyword.</p>
-              <p>Select a record to view its details and vaccination history. Staff with editing access can update the animal record or add a vaccination entry.</p>
+              <p>Select a record to view its details and vaccination history. Staff and the LGU account can update animal records, add vaccination entries, and register new animals.</p>
             </div>
           </section>
 
@@ -88,7 +88,7 @@ export default function UserGuidePage() {
           <section className="guide-section" id="planning-appointments">
             <span className="guide-step"><CalendarClock size={18} /></span>
             <div><h2>Planning and appointments</h2>
-              <p><strong>Vaccination Planning</strong> shows expired animals under immediate action and animals due from today through the next 90 days in the upcoming list. Use the purok search to focus on a location.</p>
+              <p><strong>Vaccination Planning</strong> in the Staff workspace and LGU Portal shows expired animals under immediate action and animals due from today through the next 90 days in the upcoming list.</p>
               <p><strong>Staff can view appointments.</strong> The LGU account creates, edits, and removes appointments, assigns active Staff members, sets dates, and changes status (Scheduled, Completed, Missed, or Cancelled). Ask the LGU account to make an appointment change.</p>
             </div>
           </section>
@@ -96,7 +96,7 @@ export default function UserGuidePage() {
           <section className="guide-section" id="risk-coverage">
             <span className="guide-step"><ShieldCheck size={18} /></span>
             <div><h2>Risk and vaccination coverage</h2>
-              <p><strong>Risk Analysis</strong> compares animals by purok. Its at-risk count combines animals that have never been vaccinated with animals whose vaccinations are expired.</p>
+              <p><strong>Risk Analysis</strong> in the Staff workspace and LGU Portal compares animals by purok. Its at-risk count combines animals that have never been vaccinated with animals whose vaccinations are expired.</p>
               <div className="guide-formula">At-risk share = (Unvaccinated + Expired) ÷ Registered animals × 100</div>
               <ul className="guide-compact-list">
                 <li><strong>High:</strong> more than 50% at risk.</li>
@@ -121,9 +121,9 @@ export default function UserGuidePage() {
           <section className="guide-section" id="reports-map">
             <span className="guide-step"><MapPin size={18} /></span>
             <div><h2>Reports and map</h2>
-              <p><strong>Reports</strong> summarizes animal, vaccination, map, and stray/pound records. Choose report sections, adjust available filters and date ranges, and export selected information using print/PDF, Word-compatible, or Excel-compatible formats.</p>
+              <p><strong>Reports</strong> summarizes animal, vaccination, map, and stray/pound records. Staff can choose report sections and export available formats; the LGU Portal provides coverage summaries and a downloadable CSV report.</p>
               <p><strong>Coverage map</strong> displays animal locations and puroks. Search by animal or purok; purok suggestions help find a matching location. Map selection tools are also used when entering coordinates for a record.</p>
-              <p><strong>Stray &amp; pound</strong> lets staff search stray records and filter by impound status: Under Observation, Up for Adoption, or Reclaimed.</p>
+              <p><strong>Stray &amp; pound</strong> lets Staff and the LGU account track stray records and update impound status: Under Observation, Up for Adoption, or Reclaimed.</p>
             </div>
           </section>
 

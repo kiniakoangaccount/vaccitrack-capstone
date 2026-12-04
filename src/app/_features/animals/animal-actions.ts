@@ -4,19 +4,23 @@ import { createAdminClient } from "@/lib/supabase-admin";
 import { getAuthenticatedUser } from "@/lib/supabase-server";
 import { logAudit } from "@/lib/audit";
 import { capitalizeFirstLetter } from "@/lib/animal-names";
+import { getLguSession } from "@/app/lgu/actions";
 
 async function requireStaffDb() {
   const db = createAdminClient();
   if (!db) return { error: "Service unavailable." } as const;
+
+  const lguSession = await getLguSession();
+  if (lguSession) return { db, userId: null, actor: `LGU "${lguSession.username}"` } as const;
 
   const { user, error: authError } = await getAuthenticatedUser();
   if (!user) return { error: authError ?? "You must be signed in." } as const;
 
   const { data: profile } = await db.from("profiles").select("role").eq("id", user.id).maybeSingle();
   if (!profile || profile.role !== "staff") {
-    return { error: "Only staff accounts can manage animal records." } as const;
+    return { error: "Only Staff or LGU accounts can manage animal records." } as const;
   }
-  return { db, userId: user.id } as const;
+  return { db, userId: user.id, actor: "Staff" } as const;
 }
 
 export async function deleteAnimalRecord(animalId: number): Promise<{ error?: string; warning?: string }> {
@@ -42,7 +46,7 @@ export async function deleteAnimalRecord(animalId: number): Promise<{ error?: st
       warning = "The record was deleted, but its photos could not be removed from storage.";
     }
   }
-  await logAudit(ctx.db, { userId: ctx.userId, action: "DELETE", tableName: "animals", recordId: animalId, notes: "Animal record deleted." });
+  await logAudit(ctx.db, { userId: ctx.userId, action: "DELETE", tableName: "animals", recordId: animalId, notes: `${ctx.actor} deleted animal record.` });
   return { warning };
 }
 
@@ -85,6 +89,6 @@ export async function updateAnimalRecord(
     notes: fields.notes.trim() || null,
   }).eq("id", animalId);
   if (error) return { error: error.message };
-  await logAudit(ctx.db, { userId: ctx.userId, action: "UPDATE", tableName: "animals", recordId: animalId, notes: `Animal record updated: "${name}".` });
+  await logAudit(ctx.db, { userId: ctx.userId, action: "UPDATE", tableName: "animals", recordId: animalId, notes: `${ctx.actor} updated animal record: "${name}".` });
   return {};
 }

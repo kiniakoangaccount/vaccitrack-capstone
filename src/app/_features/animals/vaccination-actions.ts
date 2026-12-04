@@ -4,6 +4,13 @@ import { createAdminClient } from "@/lib/supabase-admin";
 import { getAuthenticatedUser } from "@/lib/supabase-server";
 import { addMonthsToDateIso, getManilaDateIso } from "@/lib/dates";
 import { logAudit } from "@/lib/audit";
+import { getLguSession } from "@/app/lgu/actions";
+
+function isIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
 
 export async function addVaccinationRecord(
   animalId: number,
@@ -17,12 +24,30 @@ export async function addVaccinationRecord(
 ): Promise<{ error?: string; id?: number }> {
   const db = createAdminClient();
   if (!db) return { error: "Service unavailable." };
+  if (!Number.isSafeInteger(animalId) || animalId < 1) return { error: "Invalid animal record." };
+  if (!payload || typeof payload.vaccineDate !== "string" || !isIsoDate(payload.vaccineDate)) {
+    return { error: "Enter a valid vaccination date." };
+  }
+  if ([payload.nextDueDate, payload.vaccineType, payload.administeredBy, payload.notes].some((value) => value !== undefined && typeof value !== "string")) {
+    return { error: "Vaccination details must be text values." };
+  }
+  if (payload.nextDueDate && (!isIsoDate(payload.nextDueDate) || payload.nextDueDate < payload.vaccineDate)) {
+    return { error: "Next vaccination must be on or after the last vaccination date." };
+  }
 
-  const { user, error: authError } = await getAuthenticatedUser();
-  if (!user) return { error: authError ?? "You must be signed in." };
-  const { data: profile } = await db.from("profiles").select("role").eq("id", user.id).maybeSingle();
-  if (!profile || profile.role !== "staff") {
-    return { error: "Only staff accounts can record vaccinations." };
+  const lguSession = await getLguSession();
+  let userId: string | null = null;
+  let actor = "Staff";
+  if (lguSession) {
+    actor = `LGU "${lguSession.username}"`;
+  } else {
+    const { user, error: authError } = await getAuthenticatedUser();
+    if (!user) return { error: authError ?? "You must be signed in." };
+    const { data: profile } = await db.from("profiles").select("role").eq("id", user.id).maybeSingle();
+    if (!profile || profile.role !== "staff") {
+      return { error: "Only Staff or LGU accounts can record vaccinations." };
+    }
+    userId = user.id;
   }
 
   // The date picker already enforces this client-side, but a server action
@@ -42,7 +67,7 @@ export async function addVaccinationRecord(
       vaccine_type: payload.vaccineType || null,
       administered_by: payload.administeredBy || null,
       notes: payload.notes || null,
-      recorded_by: user.id,
+      recorded_by: userId,
     })
     .select("id")
     .single();
@@ -64,11 +89,11 @@ export async function addVaccinationRecord(
   }
 
   await logAudit(db, {
-    userId: user.id,
+    userId,
     action: "INSERT",
     tableName: "vaccination_history",
     recordId: data.id,
-    notes: `Vaccination recorded for animal #${animalId}${payload.vaccineType ? ` (${payload.vaccineType})` : ""}.`,
+    notes: `${actor} recorded a vaccination for animal #${animalId}${payload.vaccineType ? ` (${payload.vaccineType})` : ""}.`,
   });
 
   return { id: data.id };

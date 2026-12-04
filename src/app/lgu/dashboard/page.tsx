@@ -13,8 +13,8 @@ import CreateUserAccountForm from "@/app/_components/workspace/CreateUserAccount
 import SmsTestForm from "./SmsTestForm";
 import {
   ShieldCheck, Users, PawPrint, Activity, Bell,
-  LogOut, MessageSquare, Clock, XCircle,
-  UserPlus, MapPin, Menu, CalendarClock, Syringe,
+  LogOut, MessageSquare, Clock, XCircle, ClipboardList, CalendarDays, FileText,
+  UserPlus, MapPin, Menu, CalendarClock, Syringe, Home, UsersRound,
 } from "lucide-react";
 import { SmsComposer } from "@/app/_components/workspace/SmsComposer";
 import AdminMapPanel from "./AdminMapPanel";
@@ -28,8 +28,12 @@ import type { ManagedVaccine } from "./vaccine-actions";
 import type { AppointmentItem } from "@/app/_features/appointments/appointment-actions";
 import { purokOptions, getAnimalStatus, getVaccinationDueDate } from "@/lib/map-data";
 import type { MapAnimal } from "@/app/_components/maps/LeafletMap";
+import OperationsPanel from "./OperationsPanel";
+import type { Animal } from "@/app/_features/workspace/workspace-types";
+import { formatDueDate } from "@/app/_features/animals/animal-analytics";
+import { VACCINE_DATA, type VaccineEntry } from "@/lib/vaccine-data";
 
-type Tab = "overview" | "users" | "pending" | "feedback" | "audit" | "invites" | "map" | "puroks" | "vaccines" | "appointments" | "sms" | "messages";
+type Tab = "overview" | "users" | "pending" | "feedback" | "audit" | "invites" | "map" | "puroks" | "vaccines" | "appointments" | "sms" | "messages" | "registry" | "planning" | "reports" | "risk" | "pound" | "team";
 
 interface Profile {
   id: string;
@@ -95,6 +99,10 @@ export default async function LguDashboardPage({
     users: totalUsers?.count ?? 0,
     feedback: feedbackNew?.count ?? 0,
   };
+  const vaccinationCoverage = stats.animals > 0 ? stats.vaccinated / stats.animals : 0;
+  const vaccinationPercent = Math.round(vaccinationCoverage * 100);
+  const unvaccinatedAnimals = Math.max(stats.animals - stats.vaccinated, 0);
+  const coverageCircumference = 2 * Math.PI * 50;
 
   // ── Tab data ──────────────────────────────────────────────
   let profiles: Profile[] = [];
@@ -107,6 +115,10 @@ export default async function LguDashboardPage({
   let appointments: AppointmentItem[] = [];
   let appointmentAnimals: { id: number; name: string; ownerName: string }[] = [];
   let appointmentStaff: { id: string; fullName: string }[] = [];
+  let operationsAnimals: Animal[] = [];
+  let operationsPuroks: ManagedPurok[] = [];
+  let operationsStaff: { id: string; fullName: string; username: string | null; role: string; contact: string | null; status: string }[] = [];
+  let operationsVaccines: VaccineEntry[] = VACCINE_DATA;
 
   if (supaCfg && tab === "users") {
     const { data } = await db!.from("profiles")
@@ -204,6 +216,78 @@ export default async function LguDashboardPage({
     }));
   }
 
+  if (supaCfg && ["registry", "planning", "reports", "risk", "pound"].includes(tab)) {
+    const [{ data: animalRows, error: animalError }, { data: purokRows, error: purokError }] = await Promise.all([
+      db!.from("animals")
+        .select("id, name, species, classification, neutered, breed, age, sex, color, owner_name, contact_number, impound_area, vaccinated, vaccine_date, next_due_date, vaccine_type, latitude, longitude, notes, image_references, pound_status, puroks(name)")
+        .order("created_at", { ascending: false }),
+      db!.from("puroks").select("id, name, latitude, longitude").order("name"),
+    ]);
+    if (animalError) throw new Error(`Could not load animal records: ${animalError.message}`);
+    if (purokError) throw new Error(`Could not load purok areas: ${purokError.message}`);
+    operationsPuroks = (purokRows ?? []) as ManagedPurok[];
+    operationsAnimals = ((animalRows ?? []) as {
+      id: number; name: string; species: Animal["species"]; classification: Animal["classification"]; neutered: boolean | null;
+      breed: string | null; age: number | null; sex: string | null; color: string | null; owner_name: string;
+      contact_number: string | null; impound_area: string | null; vaccinated: boolean; vaccine_date: string | null;
+      next_due_date: string | null; vaccine_type: string | null; latitude: number | null; longitude: number | null;
+      notes: string | null; image_references: string[] | null; pound_status: Animal["poundStatus"];
+      puroks: { name: string | null } | { name: string | null }[] | null;
+    }[]).map((row) => {
+      const vaccineDate = row.vaccine_date ?? null;
+      const nextDueDate = getVaccinationDueDate(vaccineDate, row.next_due_date ?? null);
+      const relation = row.puroks;
+      const purokName = Array.isArray(relation) ? relation[0]?.name : relation?.name;
+      return {
+        id: row.id,
+        name: row.name,
+        species: row.species,
+        classification: row.classification,
+        neutered: row.neutered ?? undefined,
+        breed: row.breed ?? undefined,
+        age: row.age ?? undefined,
+        sex: row.sex ?? undefined,
+        color: row.color ?? undefined,
+        owner: row.owner_name,
+        contact: row.contact_number ?? "",
+        impoundArea: row.impound_area ?? "",
+        purok: purokName ?? "Unassigned",
+        vaccinated: row.vaccinated,
+        vaccineDate,
+        nextDueDate,
+        nextDue: formatDueDate(nextDueDate),
+        status: getAnimalStatus(row.vaccinated, nextDueDate, new Date(), vaccineDate),
+        vaccineType: row.vaccine_type ?? undefined,
+        latitude: row.latitude ?? undefined,
+        longitude: row.longitude ?? undefined,
+        notes: row.notes ?? undefined,
+        imageReferences: row.image_references ?? [],
+        poundStatus: row.pound_status ?? null,
+      };
+    });
+    if (tab === "registry") {
+      const { data: vaccineRows, error: vaccineError } = await db!.from("vaccines").select("name, species").order("name");
+      if (vaccineError) throw new Error(`Could not load vaccine types: ${vaccineError.message}`);
+      if (vaccineRows?.length) {
+        operationsVaccines = vaccineRows.flatMap((vaccine) => (
+          ["Dog", "Cat", "Both"].includes(vaccine.species)
+            ? [{ name: vaccine.name, species: vaccine.species as VaccineEntry["species"] }]
+            : []
+        ));
+      }
+    }
+  }
+
+  if (supaCfg && tab === "team") {
+    const { data, error } = await db!.from("profiles")
+      .select("id, full_name, username, role, contact_number, status")
+      .eq("role", "staff")
+      .order("full_name");
+    if (error) throw new Error(`Could not load staff accounts: ${error.message}`);
+    operationsStaff = ((data ?? []) as { id: string; full_name: string; username: string | null; role: string; contact_number: string | null; status: string }[])
+      .map((member) => ({ id: member.id, fullName: member.full_name, username: member.username, role: member.role, contact: member.contact_number, status: member.status }));
+  }
+
   const navItems: { key: Tab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { key: "overview",  label: "Overview",             icon: <Activity size={16} /> },
     { key: "users",     label: "User accounts",        icon: <Users size={16} />,          badge: stats.users },
@@ -216,6 +300,12 @@ export default async function LguDashboardPage({
     { key: "puroks",    label: "Purok areas",           icon: <MapPin size={16} /> },
     { key: "vaccines",  label: "Vaccine types",         icon: <Syringe size={16} /> },
     { key: "appointments", label: "Appointments",       icon: <CalendarClock size={16} /> },
+    { key: "registry", label: "Animal registry", icon: <ClipboardList size={16} />, badge: stats.animals },
+    { key: "planning", label: "Vaccination planning", icon: <CalendarDays size={16} /> },
+    { key: "reports", label: "Reports", icon: <FileText size={16} /> },
+    { key: "risk", label: "Risk analysis", icon: <ShieldCheck size={16} /> },
+    { key: "pound", label: "Stray & pound", icon: <Home size={16} /> },
+    { key: "team", label: "Team directory", icon: <UsersRound size={16} /> },
     { key: "audit",     label: "Audit log",            icon: <ShieldCheck size={16} /> },
   ];
 
@@ -302,7 +392,7 @@ export default async function LguDashboardPage({
                   <p className="admin-stat-number">{supaCfg ? stats.users : "—"}</p>
                   <p className="admin-stat-label">Registered users</p>
                 </Link>
-                <Link href="/?tab=Registry" className="admin-stat-card admin-stat-hoverable admin-stat-link">
+                <Link href="/lgu/dashboard?tab=registry" className="admin-stat-card admin-stat-hoverable admin-stat-link">
                   <span className="admin-stat-icon green"><PawPrint size={17} /></span>
                   <p className="admin-stat-number">{supaCfg ? stats.animals : "—"}</p>
                   <p className="admin-stat-label">Animal records</p>
@@ -318,6 +408,49 @@ export default async function LguDashboardPage({
                   <p className="admin-stat-label">New feedback items</p>
                 </Link>
               </div>
+
+              {supaCfg && (
+                <section className="admin-coverage-panel admin-connect-note" aria-labelledby="admin-coverage-title">
+                  <div className="admin-coverage-heading">
+                    <div>
+                      <p className="eyebrow">VACCINATION</p>
+                      <h2 id="admin-coverage-title">Recorded vaccination status</h2>
+                      <p>Share of registered animal records marked vaccinated.</p>
+                    </div>
+                    <Link href="/lgu/dashboard?tab=registry" className="admin-link">View registry <span>→</span></Link>
+                  </div>
+                  <div className="admin-coverage-content">
+                    <div className="admin-coverage-donut">
+                      <svg viewBox="0 0 120 120" role="img" aria-label={`${vaccinationPercent}% of ${stats.animals} registered animals are marked vaccinated`}>
+                        <circle className="admin-coverage-track" cx="60" cy="60" r="50" />
+                        <circle
+                          className="admin-coverage-ring"
+                          cx="60"
+                          cy="60"
+                          r="50"
+                          transform="rotate(-90 60 60)"
+                          strokeDasharray={`${vaccinationCoverage * coverageCircumference} ${coverageCircumference}`}
+                        />
+                        <text className="admin-coverage-value" x="60" y="58" textAnchor="middle">{vaccinationPercent}%</text>
+                        <text className="admin-coverage-caption" x="60" y="75" textAnchor="middle">vaccinated</text>
+                      </svg>
+                    </div>
+                    <div className="admin-coverage-legend">
+                      <div className="admin-coverage-legend-row">
+                        <span className="admin-coverage-dot vaccinated" aria-hidden="true" />
+                        <span>Marked vaccinated</span>
+                        <strong>{stats.vaccinated}</strong>
+                      </div>
+                      <div className="admin-coverage-legend-row">
+                        <span className="admin-coverage-dot unvaccinated" aria-hidden="true" />
+                        <span>Not marked vaccinated</span>
+                        <strong>{unvaccinatedAnimals}</strong>
+                      </div>
+                      <p>Based on the vaccination flag in each animal record; this does not account for whether a vaccine is currently due.</p>
+                    </div>
+                  </div>
+                </section>
+              )}
 
               <div className="admin-quick-grid">
                 <Link href="/lgu/dashboard?tab=pending" className="admin-quick-card admin-quick-warn">
@@ -460,6 +593,21 @@ export default async function LguDashboardPage({
                 <p className="heading-sub">Every registered animal across every purok, for field planning.</p>
               </div>
               {!supaCfg ? <NotConfigured /> : <AdminMapPanel animals={mapAnimals} puroks={purokOptions} />}
+            </>
+          )}
+
+          {(["registry", "planning", "reports", "risk", "pound", "team"] as Tab[]).includes(tab) && (
+            <>
+              {!supaCfg ? <NotConfigured /> : (
+                <OperationsPanel
+                  key={`${tab}-${operationsAnimals.length}`}
+                  tab={tab as "registry" | "planning" | "reports" | "risk" | "pound" | "team"}
+                  animals={operationsAnimals}
+                  puroks={operationsPuroks}
+                  staff={operationsStaff}
+                  vaccines={operationsVaccines}
+                />
+              )}
             </>
           )}
 
