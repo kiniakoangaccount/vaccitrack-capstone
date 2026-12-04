@@ -15,6 +15,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 type AdminDb = NonNullable<ReturnType<typeof createAdminClient>>;
 type SmsAudience =
   | { mode: "individual"; recipientId: string }
+  | { mode: "selected"; recipientIds: string[] }
   | { mode: "due-in-7-days" };
 
 type SmsProfile = {
@@ -78,6 +79,20 @@ function parseAudience(value: unknown): SmsAudience | null {
   if (audience.mode === "individual" && typeof audience.recipientId === "string" && UUID_RE.test(audience.recipientId)) {
     return { mode: "individual", recipientId: audience.recipientId };
   }
+  if (audience.mode === "selected" && Array.isArray(audience.recipientIds)) {
+    const recipientIds = audience.recipientIds.filter(
+      (recipientId): recipientId is string => typeof recipientId === "string" && UUID_RE.test(recipientId),
+    );
+    if (
+      recipientIds.length !== audience.recipientIds.length
+      || recipientIds.length === 0
+      || recipientIds.length > MAX_BATCH_RECIPIENTS
+      || new Set(recipientIds).size !== recipientIds.length
+    ) {
+      return null;
+    }
+    return { mode: "selected", recipientIds };
+  }
   return null;
 }
 
@@ -91,20 +106,44 @@ function fingerprintTargets(targets: SmsTarget[], dueDate?: string): string {
 }
 
 async function getSmsTargets(db: AdminDb, audience: SmsAudience): Promise<SmsTargetsResult> {
-  if (audience.mode === "individual") {
-    const { data: profile, error } = await db
-      .from("profiles")
-      .select("id, full_name, username, role, status, contact_number")
-      .eq("id", audience.recipientId)
-      .eq("role", "client")
-      .eq("status", "active")
-      .maybeSingle();
-    if (error) return { error: error.message };
-    if (!profile) return { error: "That active client could not be found." };
+  if (audience.mode === "individual" || audience.mode === "selected") {
+    const recipientIds = audience.mode === "individual" ? [audience.recipientId] : audience.recipientIds;
+    const profilesById = new Map<string, SmsProfile>();
+    for (let offset = 0; offset < recipientIds.length; offset += RECIPIENT_PAGE_SIZE) {
+      const ids = recipientIds.slice(offset, offset + RECIPIENT_PAGE_SIZE);
+      const { data, error } = await db
+        .from("profiles")
+        .select("id, full_name, username, role, status, contact_number")
+        .in("id", ids)
+        .eq("role", "client")
+        .eq("status", "active");
+      if (error) return { error: error.message };
+      for (const profile of (data ?? []) as SmsProfile[]) profilesById.set(profile.id, profile);
+    }
 
-    const phone = normalizePhilippineNumber(profile.contact_number ?? "");
-    if (!phone) return { error: "That client does not have a valid mobile number." };
-    return { targets: [{ name: profileName(profile), phone }] };
+    if (profilesById.size !== recipientIds.length) {
+      return {
+        error: audience.mode === "individual"
+          ? "That active client could not be found."
+          : "One or more selected clients are no longer active. Review the recipients and try again.",
+      };
+    }
+
+    const targetsByPhone = new Map<string, SmsTarget>();
+    for (const recipientId of recipientIds) {
+      const profile = profilesById.get(recipientId);
+      if (!profile) continue;
+      const phone = normalizePhilippineNumber(profile.contact_number ?? "");
+      if (!phone) {
+        return {
+          error: audience.mode === "individual"
+            ? "That client does not have a valid mobile number."
+            : "One or more selected clients no longer have a valid mobile number. Review the recipients and try again.",
+        };
+      }
+      if (!targetsByPhone.has(phone)) targetsByPhone.set(phone, { name: profileName(profile), phone });
+    }
+    return { targets: [...targetsByPhone.values()] };
   }
 
   const dueDate = getManilaDateIso(7);
@@ -237,7 +276,9 @@ export async function sendCustomSms(
 
   const audienceLabel = audience.mode === "individual"
     ? `client ${targets[0].name}`
-    : `clients with vaccinations due on ${targetResult.dueDate}`;
+    : audience.mode === "selected"
+      ? "selected clients"
+      : `clients with vaccinations due on ${targetResult.dueDate}`;
   const notes = `Custom SMS attempt to ${targets.length} ${audienceLabel}.`;
   const { data: auditEntry, error: auditInsertError } = await access.db
     .from("audit_log")

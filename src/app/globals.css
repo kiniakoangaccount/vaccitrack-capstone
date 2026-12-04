@@ -708,9 +708,20 @@ button[data-loading="true"]::after { content: ""; display: inline-block; width: 
 .sms-composer { display: grid; gap: 18px; max-width: 760px; }
 .sms-composer-fields { display: grid; gap: 14px; }
 .sms-composer-fields label { display: grid; gap: 7px; color: var(--ink); font-size: 15px; font-weight: 600; }
-.sms-composer-fields select, .sms-composer-fields input[type="text"], .sms-composer-fields textarea { width: 100%; }
+.sms-composer-fields select, .sms-composer-fields input[type="text"], .sms-composer-fields input[type="search"], .sms-composer-fields textarea { width: 100%; }
 .sms-composer-fields textarea { resize: vertical; min-height: 120px; }
 .sms-template-help { color: var(--muted); font-size: 13px; font-weight: 400; line-height: 1.4; }
+.sms-recipient-selection { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 9px; }
+.sms-recipient-selection legend { padding: 0 6px; color: var(--ink); font-size: 15px; font-weight: 600; }
+.sms-composer-fields .sms-recipient-search { gap: 7px; }
+.sms-recipient-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sms-recipient-count { margin: 0; color: var(--muted); font-size: 13px; }
+.sms-recipient-list { max-height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: 7px; }
+.sms-composer-fields .sms-recipient-option { display: flex; align-items: center; gap: 9px; margin: 0; padding: 8px 10px; font-size: 14px; font-weight: 400; cursor: pointer; }
+.sms-recipient-option + .sms-recipient-option { border-top: 1px solid var(--line); }
+.sms-composer-fields .sms-recipient-option input { flex: 0 0 auto; width: 16px; height: 16px; accent-color: var(--green); }
+.sms-recipient-option span { min-width: 0; overflow-wrap: anywhere; }
+.sms-recipient-empty, .sms-recipient-limit { margin: 0; padding: 8px 10px; color: var(--muted); font-size: 13px; line-height: 1.4; }
 .sms-character-count { justify-self: end; color: var(--muted); font-size: 13px; font-weight: 400; }
 .sms-audience-note { display: flex; align-items: flex-start; gap: 9px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: 14px; line-height: 1.5; background: var(--paper); }
 .sms-audience-note svg { flex: 0 0 auto; margin-top: 2px; color: var(--green); }

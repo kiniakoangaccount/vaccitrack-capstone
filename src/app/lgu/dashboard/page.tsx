@@ -639,7 +639,7 @@ export default async function LguDashboardPage({
                     <div className="admin-communication-heading">
                       <p className="eyebrow">OWNER MESSAGING</p>
                       <h2>Send messages</h2>
-                      <p>Send a custom message to one active client or clients with vaccinations due in 7 days.</p>
+                      <p>Send a custom message to one client, multiple selected clients, or clients with vaccinations due in 7 days.</p>
                     </div>
                     <section className="admin-communication-card">
                       <h3>SMS</h3>

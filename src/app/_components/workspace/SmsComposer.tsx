@@ -7,6 +7,7 @@ import SkeletonBlock from "@/app/_components/shared/Skeleton";
 
 type SmsAudience =
   | { mode: "individual"; recipientId: string }
+  | { mode: "selected"; recipientIds: string[] }
   | { mode: "due-in-7-days" };
 
 type Preview = {
@@ -18,6 +19,7 @@ type Preview = {
 };
 
 type StatusMessage = { kind: "success" | "error"; text: string };
+const MAX_SMS_RECIPIENTS = 1000;
 
 const SMS_TEMPLATES = [
   {
@@ -45,7 +47,9 @@ const SMS_TEMPLATES = [
 export function SmsComposer() {
   const [recipients, setRecipients] = useState<{ id: string; label: string }[]>([]);
   const [recipientId, setRecipientId] = useState("");
-  const [mode, setMode] = useState<"individual" | "due-in-7-days">("individual");
+  const [selectedRecipientIds, setSelectedRecipientIds] = useState<string[]>([]);
+  const [recipientSearch, setRecipientSearch] = useState("");
+  const [mode, setMode] = useState<"individual" | "selected" | "due-in-7-days">("individual");
   const [selectedTemplate, setSelectedTemplate] = useState("");
   const [message, setMessage] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -75,15 +79,28 @@ export function SmsComposer() {
     return () => { cancelled = true; };
   }, []);
 
+  const filteredRecipients = recipients.filter((recipient) =>
+    recipient.label.toLocaleLowerCase().includes(recipientSearch.trim().toLocaleLowerCase()),
+  );
+  const allVisibleSelected = filteredRecipients.length > 0
+    && filteredRecipients.every((recipient) => selectedRecipientIds.includes(recipient.id));
+  const additionalVisibleRecipients = filteredRecipients.filter(
+    (recipient) => !selectedRecipientIds.includes(recipient.id),
+  ).length;
+  const canSelectVisibleRecipients = selectedRecipientIds.length + additionalVisibleRecipients <= MAX_SMS_RECIPIENTS;
+
   function currentAudience(): SmsAudience | null {
     if (mode === "due-in-7-days") return { mode };
+    if (mode === "selected") {
+      return selectedRecipientIds.length > 0 ? { mode, recipientIds: selectedRecipientIds } : null;
+    }
     return recipientId ? { mode, recipientId } : null;
   }
 
   async function reviewRecipients() {
     const audience = currentAudience();
     if (!audience) {
-      setStatus({ kind: "error", text: "Select a client first." });
+      setStatus({ kind: "error", text: mode === "selected" ? "Select at least one client." : "Select a client first." });
       return;
     }
     if (!message.trim()) {
@@ -142,7 +159,7 @@ export function SmsComposer() {
     }
   }
 
-  const changeMode = (nextMode: "individual" | "due-in-7-days") => {
+  const changeMode = (nextMode: "individual" | "selected" | "due-in-7-days") => {
     setMode(nextMode);
     setPreview(null);
     setStatus(null);
@@ -155,10 +172,11 @@ export function SmsComposer() {
           Recipients
           <select
             value={mode}
-            onChange={(event) => changeMode(event.target.value as "individual" | "due-in-7-days")}
+            onChange={(event) => changeMode(event.target.value as "individual" | "selected" | "due-in-7-days")}
             disabled={busy}
           >
             <option value="individual">One client</option>
+            <option value="selected">Send to many</option>
             <option value="due-in-7-days">Clients with vaccinations due in 7 days</option>
           </select>
         </label>
@@ -187,6 +205,91 @@ export function SmsComposer() {
               </select>
             )}
           </label>
+        ) : mode === "selected" ? (
+          <fieldset className="sms-recipient-selection" disabled={busy}>
+            <legend>Choose clients</legend>
+            <label className="sms-recipient-search">
+              Search active clients
+              <input
+                type="search"
+                value={recipientSearch}
+                onChange={(event) => setRecipientSearch(event.target.value)}
+                placeholder="Search by name or masked number..."
+              />
+            </label>
+            <div className="sms-recipient-actions">
+              <button
+                className="secondary-button"
+                type="button"
+                disabled={!filteredRecipients.length || allVisibleSelected || !canSelectVisibleRecipients}
+                onClick={() => {
+                  setSelectedRecipientIds((current) => {
+                    const next = new Set(current);
+                    for (const recipient of filteredRecipients) {
+                      if (next.size >= MAX_SMS_RECIPIENTS) break;
+                      next.add(recipient.id);
+                    }
+                    return [...next];
+                  });
+                  setPreview(null);
+                  setStatus(null);
+                }}
+              >
+                Select visible
+              </button>
+              <button
+                className="secondary-button"
+                type="button"
+                disabled={!filteredRecipients.some((recipient) => selectedRecipientIds.includes(recipient.id))}
+                onClick={() => {
+                  const visibleIds = new Set(filteredRecipients.map((recipient) => recipient.id));
+                  setSelectedRecipientIds((current) => current.filter((id) => !visibleIds.has(id)));
+                  setPreview(null);
+                  setStatus(null);
+                }}
+              >
+                Clear visible
+              </button>
+            </div>
+            <p className="sms-recipient-count" aria-live="polite">
+              {selectedRecipientIds.length} of {MAX_SMS_RECIPIENTS} recipients selected.
+            </p>
+            <div className="sms-recipient-list">
+              {loadingRecipients ? (
+                <p className="sms-recipient-empty">Loading clients...</p>
+              ) : filteredRecipients.length === 0 ? (
+                <p className="sms-recipient-empty">No active clients with valid numbers match this search.</p>
+              ) : filteredRecipients.map((recipient) => {
+                const checked = selectedRecipientIds.includes(recipient.id);
+                return (
+                  <label className="sms-recipient-option" key={recipient.id}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={!checked && selectedRecipientIds.length >= MAX_SMS_RECIPIENTS}
+                      onChange={(event) => {
+                        const isChecked = event.target.checked;
+                        setSelectedRecipientIds((current) => {
+                          if (isChecked) {
+                            return current.includes(recipient.id) || current.length >= MAX_SMS_RECIPIENTS
+                              ? current
+                              : [...current, recipient.id];
+                          }
+                          return current.filter((id) => id !== recipient.id);
+                        });
+                        setPreview(null);
+                        setStatus(null);
+                      }}
+                    />
+                    <span>{recipient.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+            {!canSelectVisibleRecipients && (
+              <span className="sms-recipient-limit">Filter the list to select up to {MAX_SMS_RECIPIENTS} recipients per send.</span>
+            )}
+          </fieldset>
         ) : (
           <div className="sms-audience-note">
             <Users size={16} />
@@ -272,7 +375,7 @@ export function SmsComposer() {
           className="primary-button sms-review-button" aria-busy={busy}
           type="button"
           onClick={() => void reviewRecipients()}
-          disabled={busy || loadingRecipients || Boolean(loadError) || !message.trim() || (mode === "individual" && !recipientId)}
+          disabled={busy || loadingRecipients || Boolean(loadError) || !message.trim() || (mode === "individual" && !recipientId) || (mode === "selected" && selectedRecipientIds.length === 0)}
         >
           {busy ? <Loader2 size={15} className="admin-spin" /> : <Users size={15} />}
           {busy ? "Preparing..." : "Review recipients"}
