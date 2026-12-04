@@ -19,10 +19,34 @@ type Preview = {
 
 type StatusMessage = { kind: "success" | "error"; text: string };
 
+const SMS_TEMPLATES = [
+  {
+    id: "vaccination-reminder",
+    label: "Vaccination due reminder",
+    message: "Hello! This is the Barangay Estefania Animal Health Team. Our records show your pet's rabies vaccination is due soon. Please contact your BHW to schedule a visit. Thank you.",
+  },
+  {
+    id: "vaccination-drive",
+    label: "Vaccination drive announcement",
+    message: "Hello! The Barangay Estefania Animal Health Team invites you and your pet to our upcoming vaccination drive. Please contact your BHW for the schedule and venue. Kindly bring your pet's vaccination record.",
+  },
+  {
+    id: "appointment-reminder",
+    label: "Appointment reminder",
+    message: "Hello! This is a reminder of your animal health appointment. Please contact your BHW if you need to confirm or reschedule. Thank you.",
+  },
+  {
+    id: "general-update",
+    label: "General service update",
+    message: "Hello! This is the Barangay Estefania Animal Health Team. Please contact your BHW for an update regarding animal health services. Thank you.",
+  },
+] as const;
+
 export function SmsComposer() {
   const [recipients, setRecipients] = useState<{ id: string; label: string }[]>([]);
   const [recipientId, setRecipientId] = useState("");
   const [mode, setMode] = useState<"individual" | "due-in-7-days">("individual");
+  const [selectedTemplate, setSelectedTemplate] = useState("");
   const [message, setMessage] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [loadingRecipients, setLoadingRecipients] = useState(true);
@@ -169,6 +193,28 @@ export function SmsComposer() {
             <span>Targets active clients with vaccinated animals due exactly 7 days from today and a valid mobile number. This is a separate custom message; the scheduled reminder may also be sent.</span>
           </div>
         )}
+
+        <label>
+          SMS template (optional)
+          <select
+            value={selectedTemplate}
+            onChange={(event) => {
+              const templateId = event.target.value;
+              setSelectedTemplate(templateId);
+              const template = SMS_TEMPLATES.find((item) => item.id === templateId);
+              if (template) setMessage(template.message);
+              setPreview(null);
+              setStatus(null);
+            }}
+            disabled={busy}
+          >
+            <option value="">Choose a template</option>
+            {SMS_TEMPLATES.map((template) => (
+              <option key={template.id} value={template.id}>{template.label}</option>
+            ))}
+          </select>
+          <span className="sms-template-help">A template fills the message below; you can edit it before sending.</span>
+        </label>
 
         <label>
           Message

@@ -115,6 +115,7 @@ export default function UserGuidePage() {
               <p>Open the bell in the top bar to see unread in-app notifications. Select a notification to mark it as read, or choose <strong>Mark all read</strong>. New notifications can appear while the workspace is open.</p>
               <p>Vaccination reminders can be sent for due dates 30 days away, 7 days away, tomorrow, or already expired. Staff can receive a daily summary. Appointment reminders are generated for the day before and the day of the appointment.</p>
               <p>SMS is a separate channel and depends on the SMS service being configured and the user’s SMS preference. Changing SMS preferences does not turn off in-app notifications.</p>
+              <p>Staff and LGU accounts can choose an SMS template to prefill an editable message, review the recipients, and confirm before sending.</p>
             </div>
           </section>
 
