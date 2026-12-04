@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import type { User as SupabaseUser } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase";
 import { changePasswordWithOtp, changeUsernameWithOtp, getOwnProfilePictureUrl, requestAccountOtp, updateNotificationPreferences, updateProfile, uploadOwnProfilePicture, type ReminderLanguage } from "@/app/_features/profile/profile-actions";
-import { ShieldCheck, Bell, EyeOff, User, Key, CheckCircle2, AlertCircle, Menu, X, ArrowLeft } from "lucide-react";
+import { ShieldCheck, Bell, Eye, EyeOff, User, Key, CheckCircle2, AlertCircle, Menu, X, ArrowLeft } from "lucide-react";
 import WorkspaceLoadingScreen from "@/app/_components/shared/WorkspaceLoadingScreen";
 
 function initials(fullName: string) {
@@ -38,6 +38,8 @@ export default function ProfilePage() {
   const [passwordCode, setPasswordCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [passwordBusy, setPasswordBusy] = useState(false);
 
   useEffect(() => {
@@ -315,10 +317,16 @@ export default function ProfilePage() {
                       <input className="account-input" inputMode="numeric" maxLength={6} value={passwordCode} onChange={(e) => setPasswordCode(e.target.value.replace(/\D/g, ""))} required placeholder="6-digit code" />
                     </label>
                     <label>New password
-                      <input className="account-input" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required placeholder="New password (8 or more characters)" />
+                      <div className="password-field">
+                        <input className="account-input" type={showNewPassword ? "text" : "password"} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required placeholder="New password (8 or more characters)" />
+                        <button type="button" className="password-toggle" aria-label={showNewPassword ? "Hide password" : "Show password"} aria-pressed={showNewPassword} onClick={() => setShowNewPassword((current) => !current)}>{showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+                      </div>
                     </label>
                     <label>Confirm new password
-                      <input className="account-input" type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required placeholder="Re-enter new password" />
+                      <div className="password-field">
+                        <input className="account-input" type={showConfirmPassword ? "text" : "password"} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required placeholder="Re-enter new password" />
+                        <button type="button" className="password-toggle" aria-label={showConfirmPassword ? "Hide password" : "Show password"} aria-pressed={showConfirmPassword} onClick={() => setShowConfirmPassword((current) => !current)}>{showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+                      </div>
                     </label>
                     <div className="account-actions">
                       <button className="primary-button" type="submit" disabled={passwordBusy || passwordCode.length !== 6 || !newPassword || !confirmPassword} data-loading={passwordBusy ? "true" : undefined} aria-busy={passwordBusy}><Key size={15} /> Update password</button>

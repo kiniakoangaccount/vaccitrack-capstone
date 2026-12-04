@@ -1,13 +1,14 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import Link from "next/link";
 import { lguLogin } from "./actions";
-import { PawPrint, ShieldCheck } from "lucide-react";
+import { Eye, EyeOff, PawPrint, ShieldCheck } from "lucide-react";
 
 type ActionState = { error: string } | null;
 
 export default function LguLoginPage() {
+  const [showPassword, setShowPassword] = useState(false);
   const [state, formAction, pending] = useActionState<ActionState, FormData>(
     async (_prev: ActionState, formData: FormData) => {
       const result = await lguLogin(formData);
@@ -48,13 +49,24 @@ export default function LguLoginPage() {
           </label>
           <label>
             Password
-            <input
-              name="password"
-              type="password"
-              required
-              autoComplete="current-password"
-              placeholder="Enter LGU password"
-            />
+            <div className="password-field">
+              <input
+                name="password"
+                type={showPassword ? "text" : "password"}
+                required
+                autoComplete="current-password"
+                placeholder="Enter LGU password"
+              />
+              <button
+                type="button"
+                className="password-toggle"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword((current) => !current)}
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
           </label>
 
           {state?.error && (

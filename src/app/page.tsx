@@ -223,7 +223,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
   const [showTermsModal, setShowTermsModal] = useState(false);
   const [idImageFile, setIdImageFile] = useState<File | null>(null);
   const [petImageFiles, setPetImageFiles] = useState<File[]>([]);
-  const [form, setForm] = useState({ name: "", species: "Dog" as Animal["species"], classification: "Pet" as "Pet" | "Stray", neutered: "Not neutered" as "Neutered" | "Not neutered", breed: "", age: "", sex: "", color: "", owner: "", contact: "", impoundArea: "", purok: purokOptions[0].name, vaccineDate: "", vaccineType: firstVaccineFor("Dog"), nextDue: "", latitude: "", longitude: "", notes: "" });
+  const [form, setForm] = useState({ name: "", species: "Dog" as Animal["species"], classification: "Pet" as "Pet" | "Stray", neutered: "Not neutered" as "Neutered" | "Not neutered", breed: "", age: "", sex: "", color: "", owner: "", contact: "", impoundArea: "", purok: purokOptions[0].name, vaccinated: false, vaccineDate: "", vaccineType: firstVaccineFor("Dog"), nextDue: "", latitude: "", longitude: "", notes: "" });
   const [customVaccines, setCustomVaccines] = useState<{ name: string; species: string }[]>([]);
   const pickerMapRef = useRef<LeafletMapHandle | null>(null);
   const [locationQuery, setLocationQuery] = useState("");
@@ -1244,18 +1244,30 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
       setIsSaving(false);
       return;
     }
-    if (form.vaccineDate && form.vaccineDate > todayIso) {
+    if (form.vaccinated && !form.vaccineDate) {
+      setFormError("Enter the last vaccination date for a vaccinated animal.");
+      setIsSaving(false);
+      return;
+    }
+    if (form.vaccinated && !form.vaccineType) {
+      setFormError("Choose the vaccine type for a vaccinated animal.");
+      setIsSaving(false);
+      return;
+    }
+    if (form.vaccinated && form.vaccineDate > todayIso) {
       setFormError("The vaccination date cannot be in the future.");
       setIsSaving(false);
       return;
     }
-    if (form.nextDue && form.vaccineDate && form.nextDue < form.vaccineDate) {
+    if (form.vaccinated && form.nextDue && form.nextDue < form.vaccineDate) {
       setFormError("The next vaccination date must be on or after the last vaccination date.");
       setIsSaving(false);
       return;
     }
-    const nextDueDate = form.nextDue || (form.vaccineDate ? addMonthsToDateIso(form.vaccineDate, 12) : null);
-    const vaccinated = Boolean(form.vaccineDate);
+    const vaccineDate = form.vaccinated ? form.vaccineDate : "";
+    const vaccineType = form.vaccinated ? form.vaccineType : "";
+    const nextDueDate = form.vaccinated ? form.nextDue || addMonthsToDateIso(form.vaccineDate, 12) : null;
+    const vaccinated = form.vaccinated;
     const fallbackRecord: Animal = {
       id: `local-${Date.now()}`,
       name: capitalizeFirstLetter(form.name.trim()),
@@ -1269,12 +1281,12 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
       owner: form.owner.trim(),
       purok: form.purok,
       vaccinated,
-      status: getAnimalStatus(vaccinated, nextDueDate, new Date(), form.vaccineDate || null),
+      status: getAnimalStatus(vaccinated, nextDueDate, new Date(), vaccineDate || null),
       nextDueDate,
       nextDue: formatDueDate(nextDueDate),
       contact: form.contact,
       impoundArea: form.impoundArea.trim(),
-      vaccineType: form.vaccineType,
+      vaccineType,
       latitude: form.latitude ? Number(form.latitude) : undefined,
       longitude: form.longitude ? Number(form.longitude) : undefined,
       notes: form.notes.trim(),
@@ -1292,7 +1304,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
 
       const { data, error } = await supabase
         .from("animals")
-        .insert({ name: fallbackRecord.name, species: form.species, classification: form.classification, neutered: form.neutered === "Neutered", breed: form.breed.trim() || null, age: form.age ? Number(form.age) : null, sex: form.sex || null, color: form.color.trim() || null, owner_name: fallbackRecord.owner, contact_number: form.contact, impound_area: form.impoundArea.trim() || null, purok_id: purok.id, vaccinated, vaccine_date: form.vaccineDate || null, vaccine_type: form.vaccineType || null, next_due_date: nextDueDate, latitude: form.latitude ? Number(form.latitude) : null, longitude: form.longitude ? Number(form.longitude) : null, notes: form.notes.trim() || null, pound_status: fallbackRecord.poundStatus, user_id: isClient && authUser ? authUser.id : null })
+        .insert({ name: fallbackRecord.name, species: form.species, classification: form.classification, neutered: form.neutered === "Neutered", breed: form.breed.trim() || null, age: form.age ? Number(form.age) : null, sex: form.sex || null, color: form.color.trim() || null, owner_name: fallbackRecord.owner, contact_number: form.contact, impound_area: form.impoundArea.trim() || null, purok_id: purok.id, vaccinated, vaccine_date: vaccineDate || null, vaccine_type: vaccineType || null, next_due_date: nextDueDate, latitude: form.latitude ? Number(form.latitude) : null, longitude: form.longitude ? Number(form.longitude) : null, notes: form.notes.trim() || null, pound_status: fallbackRecord.poundStatus, user_id: isClient && authUser ? authUser.id : null })
         .select("id")
         .single();
       if (error) {
@@ -1360,7 +1372,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
 
     setAnimalRecords((current) => [fallbackRecord, ...current]);
     setPetImageFiles([]);
-    setForm({ name: "", species: "Dog", classification: "Pet", neutered: "Not neutered", breed: "", age: "", sex: "", color: "", owner: "", contact: "", impoundArea: "", purok: purokOptions[0].name, vaccineDate: "", vaccineType: firstVaccineFor("Dog"), nextDue: "", latitude: "", longitude: "", notes: "" });
+    setForm({ name: "", species: "Dog", classification: "Pet", neutered: "Not neutered", breed: "", age: "", sex: "", color: "", owner: "", contact: "", impoundArea: "", purok: purokOptions[0].name, vaccinated: false, vaccineDate: "", vaccineType: firstVaccineFor("Dog"), nextDue: "", latitude: "", longitude: "", notes: "" });
     setShowRegister(false);
     setIsSaving(false);
   }
@@ -1711,7 +1723,76 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
           </div>
         </div>
       </section>
-      {showRegister && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowRegister(false)}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="register-title"><div className="modal-heading"><div><p className="eyebrow">NEW RECORD</p><h2 id="register-title">Register an animal</h2></div><button className="icon-button" aria-label="Close registration form" onClick={() => setShowRegister(false)}><X size={18} /></button></div><form className="animal-form" onSubmit={registerAnimal}><label>Animal name<input required maxLength={80} value={form.name} onChange={(event) => setForm({ ...form, name: capitalizeFirstLetter(event.target.value) })} placeholder="e.g. Bantay" /></label><label>Species<select value={form.species} onChange={(event) => { const species = event.target.value as Animal["species"]; setForm({ ...form, species, breed: "", vaccineType: firstVaccineFor(species) }); }}><option>Dog</option><option>Cat</option></select></label><label>Classification<select value={form.classification} onChange={(event) => setForm({ ...form, classification: event.target.value as "Pet" | "Stray" })}><option>Pet</option><option>Stray</option></select></label><label>Neuter status<select value={form.neutered} onChange={(event) => setForm({ ...form, neutered: event.target.value as "Neutered" | "Not neutered" })}><option>Not neutered</option><option>Neutered</option></select></label><label>Breed<select value={form.breed} onChange={(event) => setForm({ ...form, breed: event.target.value })}><option value="">Select breed</option>{BREED_OPTIONS.filter((breed) => breed.species === form.species).map((breed) => <option key={breed.id} value={breed.name}>{breed.name}</option>)}</select></label><label>Sex<select required value={form.sex} onChange={(event) => setForm({ ...form, sex: event.target.value })}><option value="">Select sex</option><option value="Male">Male</option><option value="Female">Female</option></select></label><label>Age (months)<input type="number" min="0" max="360" value={form.age} onChange={(event) => setForm({ ...form, age: event.target.value })} placeholder="e.g. 36" /></label><label>Color / markings<input maxLength={60} value={form.color} onChange={(event) => setForm({ ...form, color: event.target.value })} placeholder="e.g. Brown" /></label><label>Pet owner name<input required maxLength={120} value={form.owner} onChange={(event) => setForm({ ...form, owner: event.target.value })} placeholder="Full name" /></label><label>Contact number<input required inputMode="numeric" pattern="09[0-9]{9}" value={form.contact} onChange={(event) => setForm({ ...form, contact: event.target.value.replace(/\D/g, "").slice(0, 11) })} placeholder="09171234567" /></label><LocationSearch label="Geospatial pin area" value={form.purok} options={purokOptions.map((purok) => purok.name)} placeholder="Search puroks..." exactOnly onChange={(purok) => setForm((current) => ({ ...current, purok }))} /><label>Impound area <small>(optional)</small><input maxLength={120} value={form.impoundArea} onChange={(event) => setForm({ ...form, impoundArea: event.target.value })} placeholder="e.g. Barangay kennel A" /></label><label>Pet photos for identification<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => setPetImageFiles(Array.from(event.target.files ?? []))} /><small>Add clear photos so owners and BHW can recognize this pet in its profile. Up to 3 photos, 5MB each.</small></label><label>Last vaccination<input type="date" max={todayLocalIso()} value={form.vaccineDate} onChange={(event) => { const vaccineDate = event.target.value; setForm((current) => ({ ...current, vaccineDate, nextDue: vaccineDate ? addMonthsToDateIso(vaccineDate, 12) : "" })); }} /></label><label>Vaccine type<select value={form.vaccineType} onChange={(event) => setForm({ ...form, vaccineType: event.target.value })}>{vaccineOptions.filter((vaccine) => vaccine.species === "Both" || vaccine.species === form.species).map((vaccine) => <option key={vaccine.name} value={vaccine.name}>{vaccine.name}</option>)}</select></label><label>Next vaccination<input type="date" min={form.vaccineDate || undefined} value={form.nextDue} onChange={(event) => setForm({ ...form, nextDue: event.target.value })} /></label><div className="map-picker-field"><div className="map-picker-hint"><small>Search is focused on Barangay Estefania using an approximate area. You can also click the map or use your current location.</small><button type="button" className="secondary-button" onClick={useMyLocation}><MapPin size={13} /> Use my location</button></div><div className="map-picker-search"><Search size={14} /><input type="text" placeholder="Search places in Estefania..." autoComplete="off" value={locationQuery} onChange={(event) => { const value = event.target.value; setLocationQuery(value); if (value.trim().length < 3) { setLocationSuggestions([]); setIsSearchingLocation(false); } else { setIsSearchingLocation(true); } }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); if (locationSuggestions[0]) selectLocationSuggestion(locationSuggestions[0]); } }} />{isSearchingLocation && <Loader2 size={14} className="admin-spin" />}{locationSuggestions.length > 0 && <ul className="map-picker-suggestions">{locationSuggestions.map((suggestion, index) => <li key={index}><button type="button" onClick={() => selectLocationSuggestion(suggestion)}>{suggestion.label}</button></li>)}</ul>}</div><LeafletMap animals={form.latitude && form.longitude ? [{ id: "picked", name: "Selected location", species: form.species, classification: form.classification, owner: form.owner || "—", purok: form.purok, vaccinated: false, status: "Pending", latitude: Number(form.latitude), longitude: Number(form.longitude) }] : []} puroks={purokOptions} pickMode onPickCoordinates={pickCoordinates} onMapReady={(handle) => { pickerMapRef.current = handle; }} /></div><label>Notes <small>(optional)</small><textarea rows={3} maxLength={400} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} placeholder="Temperament, medical notes, etc." /></label>{formError && <p className="form-error">{formError}</p>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowRegister(false)}>Cancel</button><button className="primary-button" disabled={isSaving} data-loading={isSaving ? "true" : undefined} aria-busy={isSaving}>{isSaving ? "Registering..." : "Register animal"}</button></div></form></section></div>}
+      {showRegister && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowRegister(false)}>
+          <section className="modal" role="dialog" aria-modal="true" aria-labelledby="register-title">
+            <div className="modal-heading">
+              <div><p className="eyebrow">NEW RECORD</p><h2 id="register-title">Register an animal</h2></div>
+              <button className="icon-button" aria-label="Close registration form" onClick={() => setShowRegister(false)}><X size={18} /></button>
+            </div>
+            <form className="animal-form" onSubmit={registerAnimal}>
+              <label>Animal name<input required maxLength={80} value={form.name} onChange={(event) => setForm({ ...form, name: capitalizeFirstLetter(event.target.value) })} placeholder="e.g. Bantay" /></label>
+              <label>Species<select value={form.species} onChange={(event) => { const species = event.target.value as Animal["species"]; setForm({ ...form, species, breed: "", vaccineType: firstVaccineFor(species) }); }}><option>Dog</option><option>Cat</option></select></label>
+              <label>Classification<select value={form.classification} onChange={(event) => setForm({ ...form, classification: event.target.value as "Pet" | "Stray" })}><option>Pet</option><option>Stray</option></select></label>
+              <label>Neuter status<select value={form.neutered} onChange={(event) => setForm({ ...form, neutered: event.target.value as "Neutered" | "Not neutered" })}><option>Not neutered</option><option>Neutered</option></select></label>
+              <label>Breed<select value={form.breed} onChange={(event) => setForm({ ...form, breed: event.target.value })}><option value="">Select breed</option>{BREED_OPTIONS.filter((breed) => breed.species === form.species).map((breed) => <option key={breed.id} value={breed.name}>{breed.name}</option>)}</select></label>
+              <label>Sex<select required value={form.sex} onChange={(event) => setForm({ ...form, sex: event.target.value })}><option value="">Select sex</option><option value="Male">Male</option><option value="Female">Female</option></select></label>
+              <label>Age (months)<input type="number" min="0" max="360" value={form.age} onChange={(event) => setForm({ ...form, age: event.target.value })} placeholder="e.g. 36" /></label>
+              <label>Color / markings<input maxLength={60} value={form.color} onChange={(event) => setForm({ ...form, color: event.target.value })} placeholder="e.g. Brown" /></label>
+              <label>Pet owner name<input required maxLength={120} value={form.owner} onChange={(event) => setForm({ ...form, owner: event.target.value })} placeholder="Full name" /></label>
+              <label>Contact number<input required inputMode="numeric" pattern="09[0-9]{9}" value={form.contact} onChange={(event) => setForm({ ...form, contact: event.target.value.replace(/\D/g, "").slice(0, 11) })} placeholder="09171234567" /></label>
+              <LocationSearch label="Geospatial pin area" value={form.purok} options={purokOptions.map((purok) => purok.name)} placeholder="Search puroks..." exactOnly onChange={(purok) => setForm((current) => ({ ...current, purok }))} />
+              <label>Impound area <small>(optional)</small><input maxLength={120} value={form.impoundArea} onChange={(event) => setForm({ ...form, impoundArea: event.target.value })} placeholder="e.g. Barangay kennel A" /></label>
+              <label>Pet photos for identification<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => setPetImageFiles(Array.from(event.target.files ?? []))} /><small>Add clear photos so owners and BHW can recognize this pet in its profile. Up to 3 photos, 5MB each.</small></label>
+              <label>Vaccination status
+                <select
+                  value={form.vaccinated ? "vaccinated" : "unvaccinated"}
+                  onChange={(event) => {
+                    const vaccinated = event.target.value === "vaccinated";
+                    setForm((current) => ({
+                      ...current,
+                      vaccinated,
+                      vaccineDate: vaccinated ? current.vaccineDate : "",
+                      vaccineType: vaccinated ? current.vaccineType || firstVaccineFor(current.species) : "",
+                      nextDue: vaccinated ? current.nextDue : "",
+                    }));
+                  }}
+                >
+                  <option value="unvaccinated">Unvaccinated</option>
+                  <option value="vaccinated">Vaccinated</option>
+                </select>
+                <small>Vaccination details are only needed if the animal has received a vaccine.</small>
+              </label>
+              {form.vaccinated && (
+                <>
+                  <label>Last vaccination<input required type="date" max={todayLocalIso()} value={form.vaccineDate} onChange={(event) => { const vaccineDate = event.target.value; setForm((current) => ({ ...current, vaccineDate, nextDue: vaccineDate ? addMonthsToDateIso(vaccineDate, 12) : "" })); }} /></label>
+                  <label>Vaccine type<select required value={form.vaccineType} onChange={(event) => setForm({ ...form, vaccineType: event.target.value })}>{vaccineOptions.filter((vaccine) => vaccine.species === "Both" || vaccine.species === form.species).map((vaccine) => <option key={vaccine.name} value={vaccine.name}>{vaccine.name}</option>)}</select></label>
+                  <label>Next vaccination (optional)<input type="date" min={form.vaccineDate || undefined} value={form.nextDue} onChange={(event) => setForm({ ...form, nextDue: event.target.value })} /></label>
+                </>
+              )}
+              <div className="map-picker-field">
+                <div className="map-picker-hint">
+                  <small>Search is focused on Barangay Estefania using an approximate area. You can also click the map or use your current location.</small>
+                  <button type="button" className="secondary-button" onClick={useMyLocation}><MapPin size={13} /> Use my location</button>
+                </div>
+                <div className="map-picker-search">
+                  <Search size={14} />
+                  <input type="text" placeholder="Search places in Estefania..." autoComplete="off" value={locationQuery} onChange={(event) => { const value = event.target.value; setLocationQuery(value); if (value.trim().length < 3) { setLocationSuggestions([]); setIsSearchingLocation(false); } else { setIsSearchingLocation(true); } }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); if (locationSuggestions[0]) selectLocationSuggestion(locationSuggestions[0]); } }} />
+                  {isSearchingLocation && <Loader2 size={14} className="admin-spin" />}
+                  {locationSuggestions.length > 0 && <ul className="map-picker-suggestions">{locationSuggestions.map((suggestion, index) => <li key={index}><button type="button" onClick={() => selectLocationSuggestion(suggestion)}>{suggestion.label}</button></li>)}</ul>}
+                </div>
+                <LeafletMap animals={form.latitude && form.longitude ? [{ id: "picked", name: "Selected location", species: form.species, classification: form.classification, owner: form.owner || "—", purok: form.purok, vaccinated: false, status: "Pending", latitude: Number(form.latitude), longitude: Number(form.longitude) }] : []} puroks={purokOptions} pickMode onPickCoordinates={pickCoordinates} onMapReady={(handle) => { pickerMapRef.current = handle; }} />
+              </div>
+              <label>Notes <small>(optional)</small><textarea rows={3} maxLength={400} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} placeholder="Temperament, medical notes, etc." /></label>
+              {formError && <p className="form-error">{formError}</p>}
+              <div className="modal-actions">
+                <button type="button" className="secondary-button" onClick={() => setShowRegister(false)}>Cancel</button>
+                <button className="primary-button" disabled={isSaving} data-loading={isSaving ? "true" : undefined} aria-busy={isSaving}>{isSaving ? "Registering..." : "Register animal"}</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
       {selectedAnimal && <AnimalDetailPanel animal={selectedAnimal} history={vaccinationHistory} vaccines={vaccineOptions.filter((vaccine) => vaccine.species === "Both" || vaccine.species === selectedAnimal.species).map((vaccine) => vaccine.name)} canManage={isStaff} onClose={() => setSelectedAnimal(null)} onRecordAdded={() => openAnimalDetail(selectedAnimal)} onDeleted={(warning) => { setAnimalRecords((current) => current.filter((a) => a.id !== selectedAnimal.id)); setSelectedAnimal(null); if (warning) setLoadError(warning); }} onUpdated={(fields) => { const patch = { name: fields.name, breed: fields.breed || undefined, age: fields.age ? Number(fields.age) : undefined, sex: fields.sex || undefined, color: fields.color || undefined, owner: fields.ownerName, contact: fields.contactNumber, impoundArea: fields.impoundArea, notes: fields.notes || undefined }; setAnimalRecords((current) => current.map((a) => (a.id === selectedAnimal.id ? { ...a, ...patch } : a))); setSelectedAnimal((current) => (current ? { ...current, ...patch } : current)); }} />}
       <ConfirmDialog
         open={confirmDialog !== null}

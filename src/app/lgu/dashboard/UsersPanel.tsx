@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Pencil, Trash2, X, Check, Loader2, KeyRound, Copy } from "lucide-react";
+import { Pencil, Trash2, X, Check, Loader2, KeyRound, Copy, Eye, EyeOff } from "lucide-react";
 import { updateUserRole, updateUserStatus, updateUserReminderPreferences, deleteUser, resetUserPassword, setUserPassword } from "./crud-actions";
 import AdminConfirmDialog from "./AdminConfirmDialog";
 import { copyTextToClipboard } from "./clipboard";
@@ -40,6 +40,8 @@ export default function UsersPanel({ profiles }: { profiles: Profile[] }) {
   const [passwordMode, setPasswordMode] = useState<"set" | "generate">("set");
   const [customPassword, setCustomPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showCustomPassword, setShowCustomPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [passwordSuccess, setPasswordSuccess] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
   const [editRole, setEditRole] = useState("");
@@ -55,6 +57,8 @@ export default function UsersPanel({ profiles }: { profiles: Profile[] }) {
     setResetPassword("");
     setCustomPassword("");
     setConfirmPassword("");
+    setShowCustomPassword(false);
+    setShowConfirmPassword(false);
     setPasswordSuccess(false);
     setCopyStatus("");
     setPasswordMode("set");
@@ -96,6 +100,8 @@ export default function UsersPanel({ profiles }: { profiles: Profile[] }) {
     setResetPassword("");
     setCustomPassword("");
     setConfirmPassword("");
+    setShowCustomPassword(false);
+    setShowConfirmPassword(false);
     setPasswordSuccess(false);
     setPasswordMode("set");
     setErrorMsg("");
@@ -318,10 +324,16 @@ export default function UsersPanel({ profiles }: { profiles: Profile[] }) {
                 <>
                   <p className="admin-confirm-text">Set a specific new password for <strong>{resetTarget.full_name}</strong>. Their current password stops working immediately.</p>
                   <label className="admin-form-label">New password
-                    <input className="admin-form-select" type="password" minLength={8} autoComplete="new-password" value={customPassword} onChange={(e) => setCustomPassword(e.target.value)} placeholder="At least 8 characters" />
+                    <div className="password-field">
+                      <input className="admin-form-select" type={showCustomPassword ? "text" : "password"} minLength={8} autoComplete="new-password" value={customPassword} onChange={(e) => setCustomPassword(e.target.value)} placeholder="At least 8 characters" />
+                      <button type="button" className="password-toggle" aria-label={showCustomPassword ? "Hide password" : "Show password"} aria-pressed={showCustomPassword} onClick={() => setShowCustomPassword((current) => !current)}>{showCustomPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+                    </div>
                   </label>
                   <label className="admin-form-label">Confirm password
-                    <input className="admin-form-select" type="password" minLength={8} autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Re-type the password" />
+                    <div className="password-field">
+                      <input className="admin-form-select" type={showConfirmPassword ? "text" : "password"} minLength={8} autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Re-type the password" />
+                      <button type="button" className="password-toggle" aria-label={showConfirmPassword ? "Hide password" : "Show password"} aria-pressed={showConfirmPassword} onClick={() => setShowConfirmPassword((current) => !current)}>{showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+                    </div>
                   </label>
                 </>
               ) : (
