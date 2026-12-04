@@ -135,7 +135,7 @@ export default function AppointmentsPanel({
             </select>
           </label>}
           <label>Notes <small>(optional)</small>
-            <textarea className="admin-form-select" maxLength={1000} rows={3} value={form.notes} onChange={(event) => setForm((current) => ({ ...current, notes: event.target.value }))} />
+            <textarea className="admin-form-select" autoCapitalize="sentences" maxLength={1000} rows={3} value={form.notes} onChange={(event) => setForm((current) => ({ ...current, notes: event.target.value }))} />
           </label>
           <div className="admin-row-actions">
             <button className="admin-btn-primary" type="submit" disabled={busy || !animals.length || !staff.length || !form.assignedTo || !form.scheduledDate}>

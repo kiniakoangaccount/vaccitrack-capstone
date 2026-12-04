@@ -76,6 +76,8 @@ import {
   hasVaccinationHistory,
   isCurrentVaccinated,
   isExpiredVaccination,
+  getAnimalOwnerOptions,
+  groupAnimalsByOwner,
   matchesAnimalFilters,
   statusStyles,
   summarizeReportDimension,
@@ -744,14 +746,9 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
   }
 
   const animalFilterOptions = useMemo(() => {
-    const owners = new Map<string, number>();
-    for (const animal of animalRecords) {
-      const ownerName = animal.owner.trim() || "Unspecified owner";
-      owners.set(ownerName, (owners.get(ownerName) ?? 0) + 1);
-    }
     return {
       breeds: Array.from(new Set(animalRecords.map((animal) => animal.breed?.trim() || "Unspecified"))).sort((a, b) => a.localeCompare(b)),
-      owners: Array.from(owners.entries()).sort(([a], [b]) => a.localeCompare(b)),
+      owners: getAnimalOwnerOptions(animalRecords),
       locations: Array.from(new Set([...riskPurokNames, ...animalRecords.map((animal) => animal.purok?.trim() || "Unassigned")])).sort((a, b) => a.localeCompare(b)),
     };
   }, [animalRecords, riskPurokNames]);
@@ -769,6 +766,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
     return animalRecords.filter((animal) => matchesAnimalFilters(animal, registryFilters)
       && (!normalized || [animal.name, animal.owner, animal.purok, animal.species].some((value) => value.toLowerCase().includes(normalized))));
   }, [animalRecords, query, registryFilters]);
+  const registryOwnerGroups = useMemo(() => groupAnimalsByOwner(filteredRegistryAnimals), [filteredRegistryAnimals]);
   // Reset to page 1 whenever the filtered set changes
   useEffect(() => { setRegistryPage(0); }, [filteredRegistryAnimals]);
   const planningDateRange = (() => {
@@ -788,9 +786,9 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
   );
 
   const REGISTRY_PAGE_SIZE = 15;
-  const registryPageCount = Math.max(1, Math.ceil(filteredRegistryAnimals.length / REGISTRY_PAGE_SIZE));
+  const registryPageCount = Math.max(1, Math.ceil(registryOwnerGroups.length / REGISTRY_PAGE_SIZE));
   const registryPageSafe = Math.min(registryPage, registryPageCount - 1);
-  const pagedRegistryAnimals = filteredRegistryAnimals.slice(registryPageSafe * REGISTRY_PAGE_SIZE, (registryPageSafe + 1) * REGISTRY_PAGE_SIZE);
+  const pagedRegistryOwnerGroups = registryOwnerGroups.slice(registryPageSafe * REGISTRY_PAGE_SIZE, (registryPageSafe + 1) * REGISTRY_PAGE_SIZE);
 
   const dashboardStats = useMemo(() => ({
     registered: animalRecords.length,
@@ -1186,7 +1184,117 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
 
   if (supabaseConfigured && authChecked && !authUser) {
     if (authMode === "landing") return <Landing isTransitioning={isPageTransitioning} onSignIn={() => { setAuthError(""); switchAuthMode("signin"); }} />;
-    return <main className={`auth-shell ${isPageTransitioning ? "page-exit" : ""}`}><section className={`auth-card ${authMode === "register" ? "auth-card-register" : ""} page-enter`} key={`${authMode}-${registrationSent}`}><button className="auth-back" onClick={() => { setAuthError(""); switchAuthMode("landing"); }}><ArrowLeft size={15} aria-hidden="true" /> Back to VacciTrack</button><div className="brand"><span className="brand-mark"><PawPrint size={20} /></span><span>VacciTrack</span></div>{authMode === "signin" ? <><p className="eyebrow">ROLE-BASED ACCESS</p><h1>Sign in to VacciTrack</h1><form className="auth-form" onSubmit={signIn}><label>Username<input required type="text" autoComplete="username" placeholder="Username" value={authForm.username} onChange={(event) => setAuthForm({ ...authForm, username: event.target.value })} /></label><label>Password<div className="password-field"><input required type={showSigninPassword ? "text" : "password"} autoComplete="current-password" value={authForm.password} onChange={(event) => setAuthForm({ ...authForm, password: event.target.value })} /><button type="button" className="password-toggle" aria-label={showSigninPassword ? "Hide password" : "Show password"} onClick={() => setShowSigninPassword((current) => !current)}>{showSigninPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div></label>{authError && <p className="form-error">{authError}</p>}<button className="primary-button" type="submit" disabled={authBusy} data-loading={authBusy ? "true" : undefined} aria-busy={authBusy}>{authBusy ? "Signing in..." : "Sign in"}</button></form><button className="auth-switch" type="button" onClick={() => { setAuthError(""); switchAuthMode("forgot"); }}>Forgot password?</button><button className="auth-switch" onClick={() => { setAuthError(""); switchAuthMode("register"); }}>Create a pet owner account</button></> : authMode === "forgot" ? <><p className="eyebrow">ACCOUNT RECOVERY</p><h1>Reset your password</h1>{forgotStep === "request" ? <form className="auth-form" onSubmit={sendForgotCode}><label>Username<input required type="text" value={forgotForm.identifier} onChange={(event) => setForgotForm({ ...forgotForm, identifier: event.target.value })} /></label>{forgotError && <p className="form-error">{forgotError}</p>}<button className="primary-button" type="submit" disabled={forgotBusy} data-loading={forgotBusy ? "true" : undefined} aria-busy={forgotBusy}>{forgotBusy ? "Sending..." : "Send reset code"}</button></form> : <form className="auth-form" onSubmit={submitForgotReset}><p className="heading-sub">Enter the code sent via SMS.</p><label>Verification code<input required value={forgotForm.code} onChange={(event) => setForgotForm({ ...forgotForm, code: event.target.value })} /></label><label>New password<div className="password-field"><input required minLength={8} type={showForgotPassword ? "text" : "password"} autoComplete="new-password" value={forgotForm.newPassword} onChange={(event) => setForgotForm({ ...forgotForm, newPassword: event.target.value })} /><button type="button" className="password-toggle" aria-label={showForgotPassword ? "Hide password" : "Show password"} onClick={() => setShowForgotPassword((current) => !current)}>{showForgotPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div></label>{forgotError && <p className="form-error">{forgotError}</p>}<button className="primary-button" type="submit" disabled={forgotBusy} data-loading={forgotBusy ? "true" : undefined} aria-busy={forgotBusy}>{forgotBusy ? "Saving..." : "Reset password"}</button></form>}<button className="auth-switch" onClick={() => { setForgotError(""); setForgotStep("request"); setForgotForm({ identifier: "", code: "", newPassword: "" }); switchAuthMode("signin"); }}>Back to sign in</button></> : registrationSent ? <div className="confirmation"><CheckCircle2 size={30} /><h1>Registration submitted</h1><p>Your account has been created and is <strong>pending administrator approval</strong>. You will be able to sign in once an admin activates your account.</p><button className="primary-button" onClick={() => { setRegistrationSent(false); switchAuthMode("signin"); }}>Back to sign in</button></div> : <><p className="eyebrow">PET OWNER ACCOUNT REQUEST</p><h1>Create your account</h1><p className="heading-sub">Public registration creates a pet owner account. BHW, viewer, and administrator accounts are created by an administrator.</p><form className="auth-form" onSubmit={signUp}><label>Username<input required minLength={3} maxLength={80} value={registrationForm.username} onChange={(event) => setRegistrationForm({ ...registrationForm, username: event.target.value })} /></label><label>Full name<input required maxLength={120} value={registrationForm.fullName} onChange={(event) => setRegistrationForm({ ...registrationForm, fullName: event.target.value })} /></label><label>Contact number<input required inputMode="numeric" pattern="09[0-9]{9}" placeholder="09171234567" value={registrationForm.contact} onChange={(event) => setRegistrationForm({ ...registrationForm, contact: event.target.value.replace(/\D/g, "").slice(0, 11) })} /></label><label>Valid ID photo<input required type="file" accept="image/*" onChange={(event) => setIdImageFile(event.target.files?.[0] ?? null)} /></label><label>Password<div className="password-field"><input required minLength={8} type={showRegisterPassword ? "text" : "password"} autoComplete="new-password" value={registrationForm.password} onChange={(event) => setRegistrationForm({ ...registrationForm, password: event.target.value })} /><button type="button" className="password-toggle" aria-label={showRegisterPassword ? "Hide password" : "Show password"} onClick={() => setShowRegisterPassword((current) => !current)}>{showRegisterPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div></label><p className="terms-intro">Please review our <button type="button" className="terms-link" onClick={() => setShowTermsModal(true)}>Terms and Conditions</button> before registering.</p><label className="terms-check"><input required type="checkbox" checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.target.checked)} /><span className="terms-check-copy">I have read and agree to <span className="terms-agreement-phrase">the <button type="button" className="terms-link" onClick={(event) => { event.stopPropagation(); setShowTermsModal(true); }}>Terms and Conditions</button></span>.</span></label>{authError && <p className="form-error">{authError}</p>}<button className="primary-button" type="submit" disabled={authBusy} data-loading={authBusy ? "true" : undefined} aria-busy={authBusy}>{authBusy ? "Submitting..." : "Submit for verification"}</button></form><p className="auth-switch-row">Already have an account? <button type="button" className="auth-inline-link" onClick={() => { setAuthError(""); switchAuthMode("signin"); }}>Sign in</button></p></>}</section>{showTermsModal && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowTermsModal(false)}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="terms-title"><div className="modal-heading"><div><p className="eyebrow">PLEASE READ</p><h2 id="terms-title">Terms and Conditions</h2></div><button className="icon-button" aria-label="Close Terms and Conditions" onClick={() => setShowTermsModal(false)}><X size={18} /></button></div><div className="terms-modal-body"><p>By registering, you confirm the information, contact number, and ID you submit are accurate, current, and belong to you. You are responsible for keeping your password confidential and for activity under your account.</p><p>This account is for registering your own animals and tracking their vaccination records. Pet owner accounts are approved manually: your account stays pending, and may be rejected or later suspended, until an administrator verifies your ID and finds the submitted information accurate.</p><p>Data you provide — including owner, contact, animal, and location details — is used only for barangay animal health record-keeping, vaccination scheduling and outreach, and stray/pound tracking, and may be reviewed by BHW and administrator staff. Account actions may be logged for security and audit purposes.</p><p>Vaccination records kept here are for barangay monitoring only and do not replace an official veterinary certificate.</p></div><div className="modal-actions"><button type="button" className="primary-button" onClick={() => setShowTermsModal(false)}>Close</button></div></section></div>}</main>;
+    return (
+      <main className={`auth-shell ${isPageTransitioning ? "page-exit" : ""}`}>
+        <section className={`auth-card ${authMode === "register" ? "auth-card-register" : ""} page-enter`} key={`${authMode}-${registrationSent}`}>
+          <button className="auth-back" onClick={() => { setAuthError(""); switchAuthMode("landing"); }}>
+            <ArrowLeft size={15} aria-hidden="true" /> Back to VacciTrack
+          </button>
+          <div className="brand">
+            <span className="brand-mark"><PawPrint size={20} /></span>
+            <span>VacciTrack</span>
+          </div>
+          {authMode === "signin" ? (
+            <>
+              <p className="eyebrow">ROLE-BASED ACCESS</p>
+              <h1>Sign in to VacciTrack</h1>
+              <form className="auth-form" onSubmit={signIn}>
+                <label>Username<input required type="text" autoCapitalize="none" autoComplete="username" placeholder="Username" value={authForm.username} onChange={(event) => setAuthForm({ ...authForm, username: event.target.value })} /></label>
+                <label>Password
+                  <div className="password-field">
+                    <input required aria-label="Password" type={showSigninPassword ? "text" : "password"} autoComplete="current-password" value={authForm.password} onChange={(event) => setAuthForm({ ...authForm, password: event.target.value })} />
+                    <button type="button" className="password-toggle" aria-label={showSigninPassword ? "Hide password" : "Show password"} onClick={() => setShowSigninPassword((current) => !current)}>
+                      {showSigninPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
+                </label>
+                {authError && <p className="form-error">{authError}</p>}
+                <button className="primary-button" type="submit" disabled={authBusy} data-loading={authBusy ? "true" : undefined} aria-busy={authBusy}>{authBusy ? "Signing in..." : "Sign in"}</button>
+              </form>
+              <button className="auth-switch" type="button" onClick={() => { setAuthError(""); switchAuthMode("forgot"); }}>Forgot password?</button>
+              <button className="auth-switch" onClick={() => { setAuthError(""); switchAuthMode("register"); }}>Create a pet owner account</button>
+            </>
+          ) : authMode === "forgot" ? (
+            <>
+              <p className="eyebrow">ACCOUNT RECOVERY</p>
+              <h1>Reset your password</h1>
+              {forgotStep === "request" ? (
+                <form className="auth-form" onSubmit={sendForgotCode}>
+                  <label>Username<input required type="text" autoCapitalize="none" value={forgotForm.identifier} onChange={(event) => setForgotForm({ ...forgotForm, identifier: event.target.value })} /></label>
+                  {forgotError && <p className="form-error">{forgotError}</p>}
+                  <button className="primary-button" type="submit" disabled={forgotBusy} data-loading={forgotBusy ? "true" : undefined} aria-busy={forgotBusy}>{forgotBusy ? "Sending..." : "Send reset code"}</button>
+                </form>
+              ) : (
+                <form className="auth-form" onSubmit={submitForgotReset}>
+                  <p className="heading-sub">Enter the code sent via SMS.</p>
+                  <label>Verification code<input required autoCapitalize="none" value={forgotForm.code} onChange={(event) => setForgotForm({ ...forgotForm, code: event.target.value })} /></label>
+                  <label>New password
+                    <div className="password-field">
+                      <input required aria-label="New password" minLength={8} type={showForgotPassword ? "text" : "password"} autoComplete="new-password" value={forgotForm.newPassword} onChange={(event) => setForgotForm({ ...forgotForm, newPassword: event.target.value })} />
+                      <button type="button" className="password-toggle" aria-label={showForgotPassword ? "Hide password" : "Show password"} onClick={() => setShowForgotPassword((current) => !current)}>
+                        {showForgotPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                      </button>
+                    </div>
+                  </label>
+                  {forgotError && <p className="form-error">{forgotError}</p>}
+                  <button className="primary-button" type="submit" disabled={forgotBusy} data-loading={forgotBusy ? "true" : undefined} aria-busy={forgotBusy}>{forgotBusy ? "Saving..." : "Reset password"}</button>
+                </form>
+              )}
+              <button className="auth-switch" onClick={() => { setForgotError(""); setForgotStep("request"); setForgotForm({ identifier: "", code: "", newPassword: "" }); switchAuthMode("signin"); }}>Back to sign in</button>
+            </>
+          ) : registrationSent ? (
+            <div className="confirmation">
+              <CheckCircle2 size={30} />
+              <h1>Registration submitted</h1>
+              <p>Your account has been created and is <strong>pending administrator approval</strong>. You will be able to sign in once an admin activates your account.</p>
+              <button className="primary-button" onClick={() => { setRegistrationSent(false); switchAuthMode("signin"); }}>Back to sign in</button>
+            </div>
+          ) : (
+            <>
+              <p className="eyebrow">PET OWNER ACCOUNT REQUEST</p>
+              <h1>Create your account</h1>
+              <p className="heading-sub">Public registration creates a pet owner account. BHW, viewer, and administrator accounts are created by an administrator.</p>
+              <form className="auth-form" onSubmit={signUp}>
+                <label>Username<input required minLength={3} maxLength={80} autoCapitalize="none" value={registrationForm.username} onChange={(event) => setRegistrationForm({ ...registrationForm, username: event.target.value })} /></label>
+                <label>Full name<input required maxLength={120} autoCapitalize="words" value={registrationForm.fullName} onChange={(event) => setRegistrationForm({ ...registrationForm, fullName: event.target.value })} /></label>
+                <label>Contact number<input required inputMode="numeric" pattern="09[0-9]{9}" placeholder="09171234567" value={registrationForm.contact} onChange={(event) => setRegistrationForm({ ...registrationForm, contact: event.target.value.replace(/\D/g, "").slice(0, 11) })} /></label>
+                <label>Valid ID photo<input required type="file" accept="image/*" onChange={(event) => setIdImageFile(event.target.files?.[0] ?? null)} /></label>
+                <label>Password
+                  <div className="password-field">
+                    <input required aria-label="Password" minLength={8} type={showRegisterPassword ? "text" : "password"} autoComplete="new-password" value={registrationForm.password} onChange={(event) => setRegistrationForm({ ...registrationForm, password: event.target.value })} />
+                    <button type="button" className="password-toggle" aria-label={showRegisterPassword ? "Hide password" : "Show password"} onClick={() => setShowRegisterPassword((current) => !current)}>
+                      {showRegisterPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
+                </label>
+                <p className="terms-intro">Please review our <button type="button" className="terms-link" onClick={() => setShowTermsModal(true)}>Terms and Conditions</button> before registering.</p>
+                <label className="terms-check"><input required type="checkbox" checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.target.checked)} /><span className="terms-check-copy">I have read and agree to <span className="terms-agreement-phrase">the <button type="button" className="terms-link" onClick={(event) => { event.stopPropagation(); setShowTermsModal(true); }}>Terms and Conditions</button></span>.</span></label>
+                {authError && <p className="form-error">{authError}</p>}
+                <button className="primary-button" type="submit" disabled={authBusy} data-loading={authBusy ? "true" : undefined} aria-busy={authBusy}>{authBusy ? "Submitting..." : "Submit for verification"}</button>
+              </form>
+              <p className="auth-switch-row">Already have an account? <button type="button" className="auth-inline-link" onClick={() => { setAuthError(""); switchAuthMode("signin"); }}>Sign in</button></p>
+            </>
+          )}
+        </section>
+        {showTermsModal && (
+          <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowTermsModal(false)}>
+            <section className="modal" role="dialog" aria-modal="true" aria-labelledby="terms-title">
+              <div className="modal-heading">
+                <div><p className="eyebrow">PLEASE READ</p><h2 id="terms-title">Terms and Conditions</h2></div>
+                <button className="icon-button" aria-label="Close Terms and Conditions" onClick={() => setShowTermsModal(false)}><X size={18} /></button>
+              </div>
+              <div className="terms-modal-body">
+                <p>By registering, you confirm the information, contact number, and ID you submit are accurate, current, and belong to you. You are responsible for keeping your password confidential and for activity under your account.</p>
+                <p>This account is for registering your own animals and tracking their vaccination records. Pet owner accounts are approved manually: your account stays pending, and may be rejected or later suspended, until an administrator verifies your ID and finds the submitted information accurate.</p>
+                <p>Data you provide — including owner, contact, animal, and location details — is used only for barangay animal health record-keeping, vaccination scheduling and outreach, and stray/pound tracking, and may be reviewed by BHW and administrator staff. Account actions may be logged for security and audit purposes.</p>
+                <p>Vaccination records kept here are for barangay monitoring only and do not replace an official veterinary certificate.</p>
+              </div>
+              <div className="modal-actions"><button type="button" className="primary-button" onClick={() => setShowTermsModal(false)}>Close</button></div>
+            </section>
+          </div>
+        )}
+      </main>
+    );
   }
 
   function selectTab(tab: WorkspaceTab) {
@@ -1388,15 +1496,15 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
           <p className="nav-label">Workspace</p>
           <button className={`nav-item ${activeTab === "Overview" ? "selected" : ""}`} onClick={() => selectTab("Overview")}><Activity size={17} /> Overview</button>
           {!isViewer && <button className={`nav-item ${activeTab === "Registry" ? "selected" : ""}`} onClick={() => selectTab("Registry")}><ClipboardList size={17} /> {isClient ? "My animals" : "Animal registry"} <span className="nav-count">{dashboardStats.registered}</span></button>}
-          {isStaff && <button className={`nav-item ${activeTab === "Planning" ? "selected" : ""}`} onClick={() => selectTab("Planning")}><CalendarDays size={17} /> Vaccination planning</button>}
           {(isStaff || isClient) && <button className={`nav-item ${activeTab === "Appointments" ? "selected" : ""}`} onClick={() => selectTab("Appointments")}><CalendarClock size={17} /> Appointments</button>}
+          {isStaff && <button className={`nav-item ${activeTab === "Planning" ? "selected" : ""}`} onClick={() => selectTab("Planning")}><CalendarDays size={17} /> Vaccination planning</button>}
           {isStaff && <button className={`nav-item ${activeTab === "Reports" ? "selected" : ""}`} onClick={() => selectTab("Reports")}><FileText size={17} /> Reports</button>}
           {isStaff && <button className={`nav-item ${activeTab === "Risk" ? "selected" : ""}`} onClick={() => selectTab("Risk")}><ShieldCheck size={17} /> Risk analysis</button>}
           {isStaff && <button className={`nav-item ${activeTab === "Map" ? "selected" : ""}`} onClick={() => selectTab("Map")}><MapPin size={17} /> Coverage map</button>}
           {isStaff && <button className={`nav-item ${activeTab === "Pound" ? "selected" : ""}`} onClick={() => selectTab("Pound")}><HomeIcon size={17} /> Stray & pound</button>}
           <p className="nav-label nav-label-spaced">Management</p>
-          {(isClient || isStaff) && <button className={`nav-item ${activeTab === "Feedback" ? "selected" : ""}`} onClick={() => selectTab("Feedback")}><MessageSquare size={17} /> Feedback</button>}
           {isStaff && <button className={`nav-item ${activeTab === "Team" ? "selected" : ""}`} onClick={() => selectTab("Team")}><UsersRound size={17} /> Team members</button>}
+          {(isClient || isStaff) && <button className={`nav-item ${activeTab === "Feedback" ? "selected" : ""}`} onClick={() => selectTab("Feedback")}><MessageSquare size={17} /> Feedback</button>}
           {isStaff && <button className={`nav-item ${activeTab === "SMS" ? "selected" : ""}`} onClick={() => selectTab("SMS")}><Send size={17} /> SMS messaging</button>}
         </nav>
       </aside>
@@ -1443,7 +1551,20 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
               <PurokSuggestionSearch className="wide-search" ariaLabel="Search all animals" placeholder="Search name, owner, purok, or species..." value={query} options={riskPurokNames} onChange={setQuery} />
               <AnimalFilterBuilder filters={registryFilters} onChange={setRegistryFilters} breeds={animalFilterOptions.breeds} owners={animalFilterOptions.owners} locations={riskPurokNames} />
               <p className="registry-filter-count" role="status" aria-live="polite">Showing {filteredRegistryAnimals.length} of {animalRecords.length} animals{query.trim() ? " matching the search and selected filters." : " matching the selected filters."}</p>
-              <div className="table-wrap module-table"><table><thead><tr><th>Animal</th><th>Pet owner / contact</th><th>Pin area</th><th>Impound area</th><th>Last vaccinated</th><th>Next due</th><th>Status</th></tr></thead><tbody>{pagedRegistryAnimals.map((animal) => <tr key={`module-${animal.id}`} className="row-clickable" onClick={() => openAnimalDetail(animal)}><td><strong>{animal.name}</strong><small>{animal.species}</small></td><td>{animal.owner}<small>{animal.contact || "No contact"}</small></td><td>{animal.purok}</td><td>{animal.impoundArea || "—"}</td><td>{formatVaccineDate(animal.vaccineDate)}</td><td>{animal.nextDue}</td><td><span className={`status ${statusStyles[animal.status]}`}><i />{animal.status}</span></td></tr>)}</tbody></table>{filteredRegistryAnimals.length === 0 && <div className="empty-state">No animal records match the search and filters.</div>}</div>
+              <div className="table-wrap module-table"><table>
+                <thead><tr><th>Animal</th><th>Pet owner / contact</th><th>Pin area</th><th>Impound area</th><th>Last vaccinated</th><th>Next due</th><th>Status</th></tr></thead>
+                {pagedRegistryOwnerGroups.map((group) => (
+                  <tbody key={group.animals.map((animal) => animal.id).join("|")}>
+                    {group.animals.map((animal, index) => (
+                      <tr key={`module-${animal.id}`} className="row-clickable" onClick={() => openAnimalDetail(animal)}>
+                        <td><strong>{animal.name}</strong><small>{animal.species}</small></td>
+                        {index === 0 && <td rowSpan={group.animals.length}><strong>{group.owner}</strong><small>{group.contactNumbers.join(", ") || "No contact"} · {group.animals.length} {group.animals.length === 1 ? "animal" : "animals"}</small></td>}
+                        <td>{animal.purok}</td><td>{animal.impoundArea || "—"}</td><td>{formatVaccineDate(animal.vaccineDate)}</td><td>{animal.nextDue}</td><td><span className={`status ${statusStyles[animal.status]}`}><i />{animal.status}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                ))}
+              </table>{filteredRegistryAnimals.length === 0 && <div className="empty-state">No animal records match the search and filters.</div>}</div>
               {registryPageCount > 1 && (
                 <div className="registry-pagination">
                   <button className="secondary-button" disabled={registryPageSafe === 0} onClick={() => setRegistryPage((p) => Math.max(0, p - 1))}><ArrowLeft size={15} aria-hidden="true" /> Previous</button>
@@ -1543,7 +1664,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                     <form className="planning-list" onSubmit={(event) => { event.preventDefault(); setBulkSent(true); }}>
                       <h3>Send reminder to many</h3>
                       <p className="heading-sub">Recipients: {reportAnimals.filter((animal) => (animal.status === "Due soon" || animal.status === "Expired") && animal.contact).length} valid contacts</p>
-                      <textarea required rows={4} value={bulkMessage} onChange={(event) => setBulkMessage(event.target.value)} />
+                      <textarea required autoCapitalize="sentences" rows={4} value={bulkMessage} onChange={(event) => setBulkMessage(event.target.value)} />
                       {bulkSent && <p className="module-muted"><CheckCircle2 size={15} /> Reminder queue prepared for valid contacts.</p>}
                       <button className="primary-button" type="submit"><Send size={15} /> Queue reminders</button>
                     </form>
@@ -1717,9 +1838,73 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
             </div>
           </section>}
 
-          {isStaff && <div className="section-grid dashboard-insights-grid"><section className="panel dashboard-insight-panel"><div className="panel-heading"><div><h2>Upcoming appointments</h2><p>Scheduled visits from the live appointment list</p></div><button className="text-button" onClick={() => setActiveTab("Appointments")}>View all <ArrowRight size={15} aria-hidden="true" /></button></div>{dashboardAppointments.length === 0 ? <p className="module-muted"><CalendarClock size={16} /> No upcoming appointments scheduled.</p> : <div className="purok-list">{dashboardAppointments.map((appointment) => <div className="planning-row" key={`dashboard-appt-${appointment.id}`}><span className="planning-icon warn"><CalendarDays size={15} /></span><span><strong>{appointment.animalName}</strong><small>{appointment.ownerName} · Assigned to {appointment.assignedName}</small></span><em>{formatVaccineDate(appointment.scheduledDate)}</em></div>)}</div>}</section><section className="panel dashboard-insight-panel"><div className="panel-heading"><div><h2>Never vaccinated by purok</h2><p>Highest never-vaccinated share, based on registered animals</p></div><button className="text-button" onClick={() => setActiveTab("Risk")}>View risk <ArrowRight size={15} aria-hidden="true" /></button></div>{dashboardRiskRows.length === 0 ? <p className="module-muted">No purok data available.</p> : <div className="purok-list">{dashboardRiskRows.map((row) => <div className="coverage-row dashboard-risk-row" key={row.purok}><div className="coverage-meta"><span>{row.purok}</span><strong>{row.unvaccinated} / {row.total} <em>{row.unvaccinatedRate}%</em></strong></div><div className="progress"><span style={{ width: `${row.unvaccinatedRate}%` }} /></div></div>)}</div>}</section></div>}
+          {isStaff && (
+            <div className="section-grid dashboard-insights-grid">
+              <section className="panel dashboard-insight-panel">
+                <div className="panel-heading">
+                  <div><h2>Your upcoming appointments</h2><p>Visits assigned to you</p></div>
+                  <button className="text-button" onClick={() => setActiveTab("Appointments")}>View all <ArrowRight size={15} aria-hidden="true" /></button>
+                </div>
+                {dashboardAppointments.length === 0
+                  ? <p className="module-muted"><CalendarClock size={16} /> No upcoming appointments are assigned to you.</p>
+                  : <div className="purok-list">{dashboardAppointments.map((appointment) => (
+                    <div className="planning-row" key={`dashboard-appt-${appointment.id}`}>
+                      <span className="planning-icon warn"><CalendarDays size={15} /></span>
+                      <span><strong>{appointment.animalName}</strong><small>{appointment.ownerName} · Assigned to {appointment.assignedName}</small></span>
+                      <em>{formatVaccineDate(appointment.scheduledDate)}</em>
+                    </div>
+                  ))}</div>}
+              </section>
+              <section className="panel dashboard-insight-panel">
+                <div className="panel-heading">
+                  <div><h2>Never vaccinated by purok</h2><p>Highest never-vaccinated share, based on registered animals</p></div>
+                  <button className="text-button" onClick={() => setActiveTab("Risk")}>View risk <ArrowRight size={15} aria-hidden="true" /></button>
+                </div>
+                {dashboardRiskRows.length === 0
+                  ? <p className="module-muted">No purok data available.</p>
+                  : <div className="purok-list">{dashboardRiskRows.map((row) => (
+                    <div className="coverage-row dashboard-risk-row" key={row.purok}>
+                      <div className="coverage-meta"><span>{row.purok}</span><strong>{row.unvaccinated} / {row.total} <em>{row.unvaccinatedRate}%</em></strong></div>
+                      <div className="progress"><span style={{ width: `${row.unvaccinatedRate}%` }} /></div>
+                    </div>
+                  ))}</div>}
+              </section>
+            </div>
+          )}
 
-          <section className="panel registry-panel"><div className="panel-heading registry-heading"><div><h2>{isClient ? "Your recent registry activity" : "Recent registry activity"}</h2><p>Showing up to 5 most recently added animals</p></div><div className="registry-tools"><PurokSuggestionSearch ariaLabel="Search registry" placeholder="Search registry..." value={query} options={riskPurokNames} onChange={setQuery} />{!isViewer && <button className="text-button" onClick={() => setActiveTab("Registry")}>View registry <ArrowRight size={15} aria-hidden="true" /></button>}</div></div>{loadError && <p className="form-error load-error">{loadError}</p>}<div className="table-wrap"><table><thead><tr><th>Animal</th><th>Owner</th><th>Purok</th><th>Next vaccination</th><th>Status</th></tr></thead><tbody>{filteredAnimals.slice(0, 5).map((animal) => <tr key={animal.id} className="row-clickable" onClick={() => openAnimalDetail(animal)}><td><div className="animal-cell"><span className="animal-avatar">{animal.species === "Dog" ? <Dog size={16} /> : <Cat size={16} />}</span><span><strong>{animal.name}</strong><small>{animal.species}</small></span></div></td><td>{animal.owner}</td><td><span className="location"><MapPin size={13} /> {animal.purok}</span></td><td>{animal.nextDue}</td><td><span className={`status ${statusStyles[animal.status]}`}><i />{animal.status}</span></td></tr>)}</tbody></table>{filteredAnimals.length === 0 && <div className="empty-state">No animals match “{query}”.</div>}</div></section>
+          <section className="panel registry-panel">
+            <div className="panel-heading registry-heading">
+              <div><h2>{isClient ? "Your recent registry activity" : "Recent registry activity"}</h2><p>Showing up to 5 most recently added animals</p></div>
+              <div className="registry-tools">
+                <PurokSuggestionSearch ariaLabel="Search registry" placeholder="Search registry..." value={query} options={riskPurokNames} onChange={setQuery} />
+                {!isViewer && <button className="text-button" onClick={() => setActiveTab("Registry")}>View registry <ArrowRight size={15} aria-hidden="true" /></button>}
+              </div>
+            </div>
+            {loadError && <p className="form-error load-error">{loadError}</p>}
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Animal</th><th>Owner</th><th>Purok</th><th>Next vaccination</th><th>Status</th></tr></thead>
+                {groupAnimalsByOwner(filteredAnimals.slice(0, 5)).map((group) => (
+                  <tbody key={group.animals.map((animal) => animal.id).join("|")}>
+                    {group.animals.map((animal, index) => (
+                      <tr key={animal.id} className="row-clickable" onClick={() => openAnimalDetail(animal)}>
+                        <td><div className="animal-cell"><span className="animal-avatar">{animal.species === "Dog" ? <Dog size={16} /> : <Cat size={16} />}</span><span><strong>{animal.name}</strong><small>{animal.species}</small></span></div></td>
+                        {index === 0 && <td rowSpan={group.animals.length}>{group.owner}</td>}
+                        <td><span className="location"><MapPin size={13} /> {animal.purok}</span></td>
+                        <td>{animal.nextDue}</td>
+                        <td><span className={`status ${statusStyles[animal.status]}`}><i />{animal.status}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                ))}
+              </table>
+              {filteredAnimals.length === 0 && (
+                <div className="empty-state">
+                  {animalRecords.length === 0 ? "No animals registered yet." : `No animals match “${query.trim()}”.`}
+                </div>
+              )}
+            </div>
+          </section>
           </div>
         </div>
       </section>
@@ -1731,18 +1916,18 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
               <button className="icon-button" aria-label="Close registration form" onClick={() => setShowRegister(false)}><X size={18} /></button>
             </div>
             <form className="animal-form" onSubmit={registerAnimal}>
-              <label>Animal name<input required maxLength={80} value={form.name} onChange={(event) => setForm({ ...form, name: capitalizeFirstLetter(event.target.value) })} placeholder="e.g. Bantay" /></label>
+              <label>Animal name<input required maxLength={80} autoCapitalize="words" value={form.name} onChange={(event) => setForm({ ...form, name: capitalizeFirstLetter(event.target.value) })} placeholder="e.g. Bantay" /></label>
               <label>Species<select value={form.species} onChange={(event) => { const species = event.target.value as Animal["species"]; setForm({ ...form, species, breed: "", vaccineType: firstVaccineFor(species) }); }}><option>Dog</option><option>Cat</option></select></label>
               <label>Classification<select value={form.classification} onChange={(event) => setForm({ ...form, classification: event.target.value as "Pet" | "Stray" })}><option>Pet</option><option>Stray</option></select></label>
               <label>Neuter status<select value={form.neutered} onChange={(event) => setForm({ ...form, neutered: event.target.value as "Neutered" | "Not neutered" })}><option>Not neutered</option><option>Neutered</option></select></label>
               <label>Breed<select value={form.breed} onChange={(event) => setForm({ ...form, breed: event.target.value })}><option value="">Select breed</option>{BREED_OPTIONS.filter((breed) => breed.species === form.species).map((breed) => <option key={breed.id} value={breed.name}>{breed.name}</option>)}</select></label>
               <label>Sex<select required value={form.sex} onChange={(event) => setForm({ ...form, sex: event.target.value })}><option value="">Select sex</option><option value="Male">Male</option><option value="Female">Female</option></select></label>
               <label>Age (months)<input type="number" min="0" max="360" value={form.age} onChange={(event) => setForm({ ...form, age: event.target.value })} placeholder="e.g. 36" /></label>
-              <label>Color / markings<input maxLength={60} value={form.color} onChange={(event) => setForm({ ...form, color: event.target.value })} placeholder="e.g. Brown" /></label>
-              <label>Pet owner name<input required maxLength={120} value={form.owner} onChange={(event) => setForm({ ...form, owner: event.target.value })} placeholder="Full name" /></label>
+              <label>Color / markings<input maxLength={60} autoCapitalize="words" value={form.color} onChange={(event) => setForm({ ...form, color: event.target.value })} placeholder="e.g. Brown" /></label>
+              <label>Pet owner name<input required maxLength={120} autoCapitalize="words" value={form.owner} onChange={(event) => setForm({ ...form, owner: event.target.value })} placeholder="Full name" /></label>
               <label>Contact number<input required inputMode="numeric" pattern="09[0-9]{9}" value={form.contact} onChange={(event) => setForm({ ...form, contact: event.target.value.replace(/\D/g, "").slice(0, 11) })} placeholder="09171234567" /></label>
               <LocationSearch label="Geospatial pin area" value={form.purok} options={purokOptions.map((purok) => purok.name)} placeholder="Search puroks..." exactOnly onChange={(purok) => setForm((current) => ({ ...current, purok }))} />
-              <label>Impound area <small>(optional)</small><input maxLength={120} value={form.impoundArea} onChange={(event) => setForm({ ...form, impoundArea: event.target.value })} placeholder="e.g. Barangay kennel A" /></label>
+              <label>Impound area <small>(optional)</small><input maxLength={120} autoCapitalize="words" value={form.impoundArea} onChange={(event) => setForm({ ...form, impoundArea: event.target.value })} placeholder="e.g. Barangay kennel A" /></label>
               <label>Pet photos for identification<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => setPetImageFiles(Array.from(event.target.files ?? []))} /><small>Add clear photos so owners and BHW can recognize this pet in its profile. Up to 3 photos, 5MB each.</small></label>
               <label>Vaccination status
                 <select
@@ -1777,13 +1962,13 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                 </div>
                 <div className="map-picker-search">
                   <Search size={14} />
-                  <input type="text" placeholder="Search places in Estefania..." autoComplete="off" value={locationQuery} onChange={(event) => { const value = event.target.value; setLocationQuery(value); if (value.trim().length < 3) { setLocationSuggestions([]); setIsSearchingLocation(false); } else { setIsSearchingLocation(true); } }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); if (locationSuggestions[0]) selectLocationSuggestion(locationSuggestions[0]); } }} />
+                  <input type="text" autoCapitalize="words" placeholder="Search places in Estefania..." autoComplete="off" value={locationQuery} onChange={(event) => { const value = event.target.value; setLocationQuery(value); if (value.trim().length < 3) { setLocationSuggestions([]); setIsSearchingLocation(false); } else { setIsSearchingLocation(true); } }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); if (locationSuggestions[0]) selectLocationSuggestion(locationSuggestions[0]); } }} />
                   {isSearchingLocation && <Loader2 size={14} className="admin-spin" />}
                   {locationSuggestions.length > 0 && <ul className="map-picker-suggestions">{locationSuggestions.map((suggestion, index) => <li key={index}><button type="button" onClick={() => selectLocationSuggestion(suggestion)}>{suggestion.label}</button></li>)}</ul>}
                 </div>
                 <LeafletMap animals={form.latitude && form.longitude ? [{ id: "picked", name: "Selected location", species: form.species, classification: form.classification, owner: form.owner || "—", purok: form.purok, vaccinated: false, status: "Pending", latitude: Number(form.latitude), longitude: Number(form.longitude) }] : []} puroks={purokOptions} pickMode onPickCoordinates={pickCoordinates} onMapReady={(handle) => { pickerMapRef.current = handle; }} />
               </div>
-              <label>Notes <small>(optional)</small><textarea rows={3} maxLength={400} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} placeholder="Temperament, medical notes, etc." /></label>
+              <label>Notes <small>(optional)</small><textarea autoCapitalize="sentences" rows={3} maxLength={400} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} placeholder="Temperament, medical notes, etc." /></label>
               {formError && <p className="form-error">{formError}</p>}
               <div className="modal-actions">
                 <button type="button" className="secondary-button" onClick={() => setShowRegister(false)}>Cancel</button>

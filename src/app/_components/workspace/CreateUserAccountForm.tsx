@@ -64,12 +64,12 @@ export default function CreateUserAccountForm({ createAccount }: { createAccount
         <section className="modal create-account-modal" role="dialog" aria-modal="true" aria-labelledby="create-account-title">
           <div className="modal-heading"><div><p className="eyebrow">USER MANAGEMENT</p><h2 id="create-account-title">Create user account</h2><p className="heading-sub">Set up login credentials, role, and account status.</p></div><button type="button" className="icon-button" aria-label="Close account creation" onClick={closeModal} disabled={pending}><X size={18} /></button></div>
           <form className="create-account-form" onSubmit={submit}>
-            <label>Username<input required minLength={3} maxLength={80} pattern="[A-Za-z0-9_.-]+" autoComplete="off" value={username} onChange={(event) => setUsername(event.target.value)} /></label>
-            <label>Full name<input required maxLength={120} value={fullName} onChange={(event) => setFullName(event.target.value)} /></label>
+            <label>Username<input required minLength={3} maxLength={80} pattern="[A-Za-z0-9_.-]+" autoCapitalize="none" autoComplete="off" value={username} onChange={(event) => setUsername(event.target.value)} /></label>
+            <label>Full name<input required maxLength={120} autoCapitalize="words" value={fullName} onChange={(event) => setFullName(event.target.value)} /></label>
             <label>Contact number<input required inputMode="numeric" pattern="09[0-9]{9}" maxLength={11} placeholder="09171234567" value={contact} onChange={(event) => setContact(event.target.value.replace(/\D/g, "").slice(0, 11))} /></label>
             <label>Temporary password
               <div className="password-field">
-                <input required type={showPassword ? "text" : "password"} minLength={8} maxLength={128} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+                <input required aria-label="Temporary password" type={showPassword ? "text" : "password"} minLength={8} maxLength={128} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
                 <button type="button" className="password-toggle" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((current) => !current)}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
               </div>
             </label>

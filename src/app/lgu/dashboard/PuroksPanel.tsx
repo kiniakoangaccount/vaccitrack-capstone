@@ -63,7 +63,7 @@ export default function PuroksPanel({ initialPuroks }: { initialPuroks: ManagedP
         <div className="admin-info-head"><MapPin size={16} /><span>{editingId ? "Edit purok" : "Add a purok"}</span></div>
         <p className="admin-muted">Purok names and coordinates feed the registry map and coverage reports.</p>
         <form className="admin-purok-form" onSubmit={submit}>
-          <label>Name<input className="admin-form-select" maxLength={100} required value={name} onChange={(event) => setName(event.target.value)} /></label>
+          <label>Name<input className="admin-form-select" autoCapitalize="words" maxLength={100} required value={name} onChange={(event) => setName(event.target.value)} /></label>
           <label>Latitude<input className="admin-form-select" type="number" min="-90" max="90" step="any" required value={latitude} onChange={(event) => setLatitude(event.target.value)} /></label>
           <label>Longitude<input className="admin-form-select" type="number" min="-180" max="180" step="any" required value={longitude} onChange={(event) => setLongitude(event.target.value)} /></label>
           <div className="admin-row-actions">

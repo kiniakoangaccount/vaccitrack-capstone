@@ -10,10 +10,13 @@ import {
   buildCoverageBreakdown,
   buildPurokRiskRows,
   formatVaccineDate,
+  getAnimalOwnerOptions,
+  groupAnimalsByOwner,
   matchesAnimalFilters,
 } from "@/app/_features/animals/animal-analytics";
 import { getLguAnimalDetail, createLguAnimal, type LguAnimalInput } from "./operations-actions";
 import type { Animal, AnimalFilters } from "@/app/_features/workspace/workspace-types";
+import AnimalFilterBuilder from "@/app/_components/workspace/AnimalFilterBuilder";
 import type { ManagedPurok } from "./purok-actions";
 import { VACCINE_DATA, type VaccineEntry } from "@/lib/vaccine-data";
 import { addMonthsToDateIso, todayLocalIso } from "@/lib/dates";
@@ -82,6 +85,15 @@ export default function OperationsPanel({
       return matchesQuery && matchesAnimalFilters(animal, filters);
     });
   }, [animals, filters, query]);
+  const animalFilterOptions = useMemo(() => ({
+    breeds: Array.from(new Set(animals.map((animal) => animal.breed?.trim() || "Unspecified"))).sort((a, b) => a.localeCompare(b)),
+    owners: getAnimalOwnerOptions(animals),
+    locations: Array.from(new Set([
+      ...puroks.map((purok) => purok.name),
+      ...animals.map((animal) => animal.purok?.trim() || "Unassigned"),
+    ])).sort((a, b) => a.localeCompare(b)),
+  }), [animals, puroks]);
+  const filteredOwnerGroups = useMemo(() => groupAnimalsByOwner(filteredAnimals), [filteredAnimals]);
   const riskRows = useMemo(() => buildPurokRiskRows(animals, puroks.map((purok) => purok.name)), [animals, puroks]);
 
   async function openAnimal(animal: Animal) {
@@ -158,7 +170,7 @@ export default function OperationsPanel({
         <>
           <div className="admin-page-heading admin-operations-toolbar">
             <div>
-              <p className="eyebrow">BHW WORKSPACE</p>
+              <p className="eyebrow">LGU WORKSPACE</p>
               <h1>Animal registry</h1>
               <p className="heading-sub">Search, review, register, and manage animal records and vaccination history.</p>
             </div>
@@ -168,43 +180,48 @@ export default function OperationsPanel({
           </div>
           {showCreateForm && (
             <form className="admin-purok-form admin-animal-create-form" onSubmit={submitNewAnimal}>
-              <label>Animal name<input required maxLength={80} value={createForm.name} onChange={(event) => setCreateForm({ ...createForm, name: event.target.value })} /></label>
+              <label>Animal name<input required maxLength={80} autoCapitalize="words" value={createForm.name} onChange={(event) => setCreateForm({ ...createForm, name: event.target.value })} /></label>
               <label>Species<select value={createForm.species} onChange={(event) => setCreateForm({ ...createForm, species: event.target.value, vaccineType: vaccines.find((vaccine) => vaccine.species === "Both" || vaccine.species === event.target.value)?.name ?? "" })}><option>Dog</option><option>Cat</option></select></label>
               <label>Classification<select value={createForm.classification} onChange={(event) => setCreateForm({ ...createForm, classification: event.target.value })}><option>Pet</option><option>Stray</option></select></label>
-              <label>Owner name<input required maxLength={120} value={createForm.ownerName} onChange={(event) => setCreateForm({ ...createForm, ownerName: event.target.value })} /></label>
+              <label>Owner name<input required maxLength={120} autoCapitalize="words" value={createForm.ownerName} onChange={(event) => setCreateForm({ ...createForm, ownerName: event.target.value })} /></label>
               <label>Contact number<input required inputMode="numeric" pattern="09[0-9]{9}" maxLength={11} placeholder="09171234567" value={createForm.contactNumber} onChange={(event) => setCreateForm({ ...createForm, contactNumber: event.target.value.replace(/\D/g, "").slice(0, 11) })} /></label>
               <label>Purok<select required value={createForm.purok} onChange={(event) => setCreateForm({ ...createForm, purok: event.target.value })}><option value="">Choose a purok</option>{puroks.map((purok) => <option key={purok.id} value={purok.name}>{purok.name}</option>)}</select></label>
               <label>Sex<select value={createForm.sex} onChange={(event) => setCreateForm({ ...createForm, sex: event.target.value })}><option value="">Not specified</option><option>Male</option><option>Female</option></select></label>
-              <label>Breed<input maxLength={100} value={createForm.breed} onChange={(event) => setCreateForm({ ...createForm, breed: event.target.value })} /></label>
+              <label>Breed<input maxLength={100} autoCapitalize="words" value={createForm.breed} onChange={(event) => setCreateForm({ ...createForm, breed: event.target.value })} /></label>
               <label>Age (months)<input type="number" min="0" max="360" value={createForm.age} onChange={(event) => setCreateForm({ ...createForm, age: event.target.value })} /></label>
-              <label>Color / markings<input maxLength={60} value={createForm.color} onChange={(event) => setCreateForm({ ...createForm, color: event.target.value })} /></label>
-              <label>Impound area<input maxLength={120} value={createForm.impoundArea} onChange={(event) => setCreateForm({ ...createForm, impoundArea: event.target.value })} /></label>
+              <label>Color / markings<input maxLength={60} autoCapitalize="words" value={createForm.color} onChange={(event) => setCreateForm({ ...createForm, color: event.target.value })} /></label>
+              <label>Impound area<input maxLength={120} autoCapitalize="words" value={createForm.impoundArea} onChange={(event) => setCreateForm({ ...createForm, impoundArea: event.target.value })} /></label>
               <label>Last vaccination<input type="date" max={todayLocalIso()} value={createForm.vaccineDate} onChange={(event) => { const vaccineDate = event.target.value; setCreateForm((current) => ({ ...current, vaccineDate, nextDueDate: vaccineDate ? addMonthsToDateIso(vaccineDate, 12) : "" })); }} /></label>
               <label>Vaccine type<select value={createForm.vaccineType} onChange={(event) => setCreateForm({ ...createForm, vaccineType: event.target.value })}>{vaccines.filter((vaccine) => vaccine.species === "Both" || vaccine.species === createForm.species).map((vaccine) => <option key={vaccine.name}>{vaccine.name}</option>)}</select></label>
               <label>Next vaccination<input type="date" min={createForm.vaccineDate || undefined} value={createForm.nextDueDate} onChange={(event) => setCreateForm({ ...createForm, nextDueDate: event.target.value })} /></label>
               <label>Latitude<input type="number" step="any" min="-90" max="90" value={createForm.latitude} onChange={(event) => setCreateForm({ ...createForm, latitude: event.target.value })} /></label>
               <label>Longitude<input type="number" step="any" min="-180" max="180" value={createForm.longitude} onChange={(event) => setCreateForm({ ...createForm, longitude: event.target.value })} /></label>
-              <label className="admin-animal-notes">Notes<textarea rows={2} maxLength={400} value={createForm.notes} onChange={(event) => setCreateForm({ ...createForm, notes: event.target.value })} /></label>
+              <label className="admin-animal-notes">Notes<textarea autoCapitalize="sentences" rows={2} maxLength={400} value={createForm.notes} onChange={(event) => setCreateForm({ ...createForm, notes: event.target.value })} /></label>
               <div className="admin-row-actions"><button className="admin-btn-primary" type="submit" disabled={saving}>{saving ? "Saving..." : "Save animal record"}</button></div>
             </form>
           )}
           <div className="admin-operations-filters">
-            <label className="admin-operations-search"><Search size={15} /><input type="search" placeholder="Search name, owner, purok, breed..." value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-            <select aria-label="Filter by species" value={filters.species} onChange={(event) => setFilters({ ...filters, species: event.target.value })}><option>All</option><option>Dog</option><option>Cat</option></select>
-            <select aria-label="Filter by classification" value={filters.classification} onChange={(event) => setFilters({ ...filters, classification: event.target.value })}><option>All</option><option>Pet</option><option>Stray</option></select>
-            <select aria-label="Filter by purok" value={filters.location} onChange={(event) => setFilters({ ...filters, location: event.target.value })}><option>All</option>{puroks.map((purok) => <option key={purok.id}>{purok.name}</option>)}</select>
+            <label className="admin-operations-search"><Search size={15} /><input type="search" autoCapitalize="none" placeholder="Search name, owner, purok, breed..." value={query} onChange={(event) => setQuery(event.target.value)} /></label>
           </div>
+          <AnimalFilterBuilder filters={filters} onChange={setFilters} breeds={animalFilterOptions.breeds} owners={animalFilterOptions.owners} locations={animalFilterOptions.locations} />
+          <p className="registry-filter-count" role="status" aria-live="polite">Showing {filteredAnimals.length} of {animals.length} animals matching the search and selected filters.</p>
           {loadingAnimal && <p className="admin-muted" role="status">Loading animal details...</p>}
           <div className="admin-table-wrap"><table className="admin-table">
             <thead><tr><th>Animal</th><th>Owner / contact</th><th>Location</th><th>Vaccination</th><th>Next due</th><th>Status</th><th>Record</th></tr></thead>
-            <tbody>{filteredAnimals.length === 0 ? <tr><td colSpan={7} className="admin-table-empty">No animal records match these filters.</td></tr> : filteredAnimals.map((animal) => (
-              <tr key={animal.id} className="admin-table-row">
-                <td><strong>{animal.name}</strong><small>{animal.species} · {animal.classification ?? "Pet"}</small></td>
-                <td>{animal.owner}<small>{animal.contact || "No contact"}</small></td>
-                <td>{animal.purok}</td><td>{formatVaccineDate(animal.vaccineDate)}</td><td>{animal.nextDue}</td><td>{animal.status}</td>
-                <td><button className="admin-link" type="button" onClick={() => void openAnimal(animal)}>Open record</button></td>
-              </tr>
-            ))}</tbody>
+            {filteredOwnerGroups.length === 0
+              ? <tbody><tr><td colSpan={7} className="admin-table-empty">No animal records match these filters.</td></tr></tbody>
+              : filteredOwnerGroups.map((group) => (
+                <tbody key={group.animals.map((animal) => animal.id).join("|")}>
+                  {group.animals.map((animal, index) => (
+                    <tr key={animal.id} className="admin-table-row">
+                      <td><strong>{animal.name}</strong><small>{animal.species} · {animal.classification ?? "Pet"}</small></td>
+                      {index === 0 && <td rowSpan={group.animals.length}><strong>{group.owner}</strong><small>{group.contactNumbers.join(", ") || "No contact"} · {group.animals.length} {group.animals.length === 1 ? "animal" : "animals"}</small></td>}
+                      <td>{animal.purok}</td><td>{formatVaccineDate(animal.vaccineDate)}</td><td>{animal.nextDue}</td><td>{animal.status}</td>
+                      <td><button className="admin-link" type="button" onClick={() => void openAnimal(animal)}>Open record</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              ))}
           </table></div>
         </>
       )}

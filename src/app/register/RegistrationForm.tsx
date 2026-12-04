@@ -106,17 +106,17 @@ export default function RegistrationForm() {
         <p className="heading-sub">Verify your mobile number by SMS to activate your pet-owner account.</p>
         <form className="auth-form" onSubmit={submit}>
           <label>Username
-            <input required minLength={3} maxLength={80} autoComplete="username" value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} />
+            <input required minLength={3} maxLength={80} autoCapitalize="none" autoComplete="username" value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} />
           </label>
           <label>Full name
-            <input required maxLength={120} autoComplete="name" value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} />
+            <input required maxLength={120} autoCapitalize="words" autoComplete="name" value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} />
           </label>
           <label>Contact number
             <input required inputMode="numeric" pattern="09[0-9]{9}" autoComplete="tel" placeholder="09171234567" value={form.contact} onChange={(event) => setForm({ ...form, contact: event.target.value.replace(/\D/g, "").slice(0, 11) })} />
           </label>
           <label>Password
             <div className="password-field">
-              <input required minLength={8} type={showPassword ? "text" : "password"} autoComplete="new-password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
+              <input required aria-label="Password" minLength={8} type={showPassword ? "text" : "password"} autoComplete="new-password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
               <button type="button" className="password-toggle" aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword((current) => !current)}>
                 {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>

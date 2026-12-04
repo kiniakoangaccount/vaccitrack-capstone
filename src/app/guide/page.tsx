@@ -56,7 +56,7 @@ export default function UserGuidePage() {
             <div><h2>What each role can do</h2>
               <div className="guide-role-list">
                 <div><strong>Client</strong><p>View your own animal records, submit animal information, review vaccination details, receive notices, and send feedback.</p></div>
-                <div><strong>Staff</strong><p>Manage animal records and vaccination history, view appointments, team accounts, feedback, purok and vaccine lists, and send reminders or SMS. Appointments, reference lists, user accounts, invitations, and feedback status are managed by the LGU account.</p></div>
+                <div><strong>Staff</strong><p>Manage animal records and vaccination history, view appointments assigned to them, team accounts, feedback, purok and vaccine lists, and send reminders or SMS. Appointment schedules, reference lists, user accounts, invitations, and feedback status are managed by the LGU account.</p></div>
                 <div><strong>Viewer</strong><p>View limited overview information and submit feedback.</p></div>
                 <div><strong>LGU account</strong><p>Sign in to the separate LGU Portal at <code>/lgu</code> to manage accounts and approvals, invitations, appointments, reference lists, feedback, audit logs, and messages. The portal also includes the BHW animal registry, vaccination planning, reports, risk analysis, map, stray/pound tracking, and team directory. It has separate credentials from Staff accounts.</p></div>
               </div>

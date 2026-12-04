@@ -55,7 +55,7 @@ export default function VaccinesPanel({ initialVaccines }: { initialVaccines: Ma
         <div className="admin-info-head"><Syringe size={16} /><span>{editingId ? "Edit vaccine" : "Add a vaccine"}</span></div>
         <p className="admin-muted">These vaccine types appear in animal registration and vaccination records.</p>
         <form className="admin-purok-form" onSubmit={submit}>
-          <label>Name<input className="admin-form-select" maxLength={120} required value={name} onChange={(event) => setName(event.target.value)} /></label>
+          <label>Name<input className="admin-form-select" autoCapitalize="words" maxLength={120} required value={name} onChange={(event) => setName(event.target.value)} /></label>
           <label>Species
             <select className="admin-form-select" value={species} onChange={(event) => setSpecies(event.target.value)}>
               <option value="Both">Dog &amp; Cat</option><option value="Dog">Dog only</option><option value="Cat">Cat only</option>

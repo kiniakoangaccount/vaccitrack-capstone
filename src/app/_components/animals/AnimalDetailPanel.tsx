@@ -243,10 +243,10 @@ export default function AnimalDetailPanel({
             {showEditForm ? (
               <div className="booster-form">
                 <label>Animal name
-                  <input value={editFields.name} onChange={(e) => setEditFields({ ...editFields, name: capitalizeFirstLetter(e.target.value) })} />
+                  <input autoCapitalize="words" value={editFields.name} onChange={(e) => setEditFields({ ...editFields, name: capitalizeFirstLetter(e.target.value) })} />
                 </label>
                 <label>Breed
-                  <input value={editFields.breed} onChange={(e) => setEditFields({ ...editFields, breed: e.target.value })} />
+                  <input autoCapitalize="words" value={editFields.breed} onChange={(e) => setEditFields({ ...editFields, breed: e.target.value })} />
                 </label>
                 <label>Sex
                   <select value={editFields.sex} onChange={(e) => setEditFields({ ...editFields, sex: e.target.value })}>
@@ -260,19 +260,19 @@ export default function AnimalDetailPanel({
                   <input type="number" min="0" max="360" value={editFields.age} onChange={(e) => setEditFields({ ...editFields, age: e.target.value })} />
                 </label>
                 <label>Color / markings
-                  <input value={editFields.color} onChange={(e) => setEditFields({ ...editFields, color: e.target.value })} />
+                  <input autoCapitalize="words" value={editFields.color} onChange={(e) => setEditFields({ ...editFields, color: e.target.value })} />
                 </label>
                 <label>Pet owner name
-                  <input value={editFields.ownerName} onChange={(e) => setEditFields({ ...editFields, ownerName: e.target.value })} />
+                  <input autoCapitalize="words" value={editFields.ownerName} onChange={(e) => setEditFields({ ...editFields, ownerName: e.target.value })} />
                 </label>
                 <label>Contact number
                   <input value={editFields.contactNumber} onChange={(e) => setEditFields({ ...editFields, contactNumber: e.target.value })} />
                 </label>
                 <label>Impound area
-                  <input value={editFields.impoundArea} onChange={(e) => setEditFields({ ...editFields, impoundArea: e.target.value })} />
+                  <input autoCapitalize="words" value={editFields.impoundArea} onChange={(e) => setEditFields({ ...editFields, impoundArea: e.target.value })} />
                 </label>
                 <label className="booster-notes">Notes
-                  <textarea rows={2} value={editFields.notes} onChange={(e) => setEditFields({ ...editFields, notes: e.target.value })} />
+                  <textarea autoCapitalize="sentences" rows={2} value={editFields.notes} onChange={(e) => setEditFields({ ...editFields, notes: e.target.value })} />
                 </label>
                 {editError && <p className="form-error">{editError}</p>}
                 <div className="booster-actions">
@@ -329,10 +329,10 @@ export default function AnimalDetailPanel({
                   </select>
                 </label>
                 <label>Administered by
-                  <input value={administeredBy} onChange={(e) => setAdministeredBy(e.target.value)} placeholder="e.g. Dr. Santos" />
+                  <input autoCapitalize="words" value={administeredBy} onChange={(e) => setAdministeredBy(e.target.value)} placeholder="e.g. Dr. Santos" />
                 </label>
                 <label className="booster-notes">Notes
-                  <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional notes" />
+                  <textarea autoCapitalize="sentences" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional notes" />
                 </label>
                 {error && <p className="form-error">{error}</p>}
                 <div className="booster-actions">

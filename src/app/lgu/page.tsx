@@ -42,6 +42,7 @@ export default function LguLoginPage() {
               name="username"
               type="text"
               required
+              autoCapitalize="none"
               autoComplete="username"
               autoFocus
               placeholder="Enter LGU username"
@@ -52,6 +53,7 @@ export default function LguLoginPage() {
             <div className="password-field">
               <input
                 name="password"
+                aria-label="Password"
                 type={showPassword ? "text" : "password"}
                 required
                 autoComplete="current-password"

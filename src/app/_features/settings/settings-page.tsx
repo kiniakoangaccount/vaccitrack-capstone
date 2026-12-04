@@ -168,7 +168,7 @@ function PurokManager({ canManage }: { canManage: boolean }) {
   return (
     <div>
       {canManage ? <form className="settings-form" onSubmit={submit}>
-        <input className="account-input" placeholder="Purok name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+        <input className="account-input" autoCapitalize="words" placeholder="Purok name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
         <div className="settings-coords">
           <input className="account-input" placeholder="Latitude (optional)" inputMode="decimal" value={form.latitude} onChange={(e) => setForm({ ...form, latitude: e.target.value })} />
           <input className="account-input" placeholder="Longitude (optional)" inputMode="decimal" value={form.longitude} onChange={(e) => setForm({ ...form, longitude: e.target.value })} />
@@ -270,7 +270,7 @@ function VaccineManager({ canManage }: { canManage: boolean }) {
     <div>
       {canManage && <form className="settings-form" onSubmit={submit}>
         <div className="settings-grid-2">
-          <input className="account-input" placeholder="Vaccine name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+          <input className="account-input" autoCapitalize="words" placeholder="Vaccine name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
           <select className="account-input" value={form.species} onChange={(e) => setForm({ ...form, species: e.target.value })}>
             <option value="Both">Dog &amp; Cat</option>
             <option value="Dog">Dog only</option>

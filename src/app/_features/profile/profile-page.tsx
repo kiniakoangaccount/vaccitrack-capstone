@@ -176,7 +176,7 @@ export default function ProfilePage() {
                 setSuccess("Your contact details were updated.");
               }}>
                 <label>Full name
-                  <input className="account-input" name="fullName" defaultValue={profile.fullName} required />
+                  <input className="account-input" name="fullName" autoCapitalize="words" defaultValue={profile.fullName} required />
                 </label>
                 <label>Contact number
                   <input className="account-input" name="contact" defaultValue={profile.contact} inputMode="numeric" pattern="[0-9+]{7,15}" required />
@@ -252,7 +252,7 @@ export default function ProfilePage() {
                 setNewUsername("");
               }}>
                 <label>New username
-                  <input className="account-input" minLength={3} maxLength={80} value={newUsername} onChange={(e) => setNewUsername(e.target.value)} required placeholder="new_username" />
+                  <input className="account-input" minLength={3} maxLength={80} autoCapitalize="none" value={newUsername} onChange={(e) => setNewUsername(e.target.value)} required placeholder="new_username" />
                 </label>
                 {!usernameCodeSent ? (
                   <div className="account-actions">
@@ -318,13 +318,13 @@ export default function ProfilePage() {
                     </label>
                     <label>New password
                       <div className="password-field">
-                        <input className="account-input" type={showNewPassword ? "text" : "password"} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required placeholder="New password (8 or more characters)" />
+                        <input className="account-input" aria-label="New password" type={showNewPassword ? "text" : "password"} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required placeholder="New password (8 or more characters)" />
                         <button type="button" className="password-toggle" aria-label={showNewPassword ? "Hide password" : "Show password"} aria-pressed={showNewPassword} onClick={() => setShowNewPassword((current) => !current)}>{showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
                       </div>
                     </label>
                     <label>Confirm new password
                       <div className="password-field">
-                        <input className="account-input" type={showConfirmPassword ? "text" : "password"} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required placeholder="Re-enter new password" />
+                        <input className="account-input" aria-label="Confirm new password" type={showConfirmPassword ? "text" : "password"} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required placeholder="Re-enter new password" />
                         <button type="button" className="password-toggle" aria-label={showConfirmPassword ? "Hide password" : "Show password"} aria-pressed={showConfirmPassword} onClick={() => setShowConfirmPassword((current) => !current)}>{showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
                       </div>
                     </label>

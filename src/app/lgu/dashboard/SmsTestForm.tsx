@@ -90,6 +90,7 @@ export default function SmsTestForm() {
         <label>
           Test message
           <textarea
+            autoCapitalize="sentences"
             rows={4}
             maxLength={320}
             placeholder="Write the test message..."

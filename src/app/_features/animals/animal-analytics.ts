@@ -2,6 +2,53 @@ import { DOG_BREEDS, CAT_BREEDS } from "@/lib/breed-data";
 import { VACCINE_DATA } from "@/lib/vaccine-data";
 import type { Animal, AnimalFilters } from "@/app/_features/workspace/workspace-types";
 
+export type AnimalOwnerGroup = {
+  owner: string;
+  contactNumbers: string[];
+  animals: Animal[];
+};
+
+function normalizeOwnerName(value: string) {
+  return value.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+}
+
+export function getAnimalOwnerOptions(animals: Animal[]): [string, number][] {
+  const owners = new Map<string, { name: string; count: number }>();
+  for (const animal of animals) {
+    const name = animal.owner.trim().replace(/\s+/g, " ") || "Unspecified owner";
+    const key = normalizeOwnerName(name);
+    const owner = owners.get(key);
+    if (owner) owner.count += 1;
+    else owners.set(key, { name, count: 1 });
+  }
+  const options: [string, number][] = Array.from(owners.values()).map(({ name, count }) => [name, count]);
+  return options.sort(([a], [b]) => a.localeCompare(b));
+}
+
+export function groupAnimalsByOwner(animals: Animal[]): AnimalOwnerGroup[] {
+  const groups: AnimalOwnerGroup[] = [];
+  const namedGroups = new Map<string, AnimalOwnerGroup>();
+
+  animals.forEach((animal) => {
+    const owner = animal.owner.trim().replace(/\s+/g, " ");
+    const key = normalizeOwnerName(owner);
+    let group = key ? namedGroups.get(key) : undefined;
+    if (!group) {
+      group = { owner: owner || "Unspecified owner", contactNumbers: [], animals: [] };
+      groups.push(group);
+      if (key) namedGroups.set(key, group);
+    }
+
+    group.animals.push(animal);
+    const contact = animal.contact.trim();
+    if (contact && !group.contactNumbers.some((existing) => existing.toLocaleLowerCase() === contact.toLocaleLowerCase())) {
+      group.contactNumbers.push(contact);
+    }
+  });
+
+  return groups;
+}
+
 export function matchesAnimalFilters(animal: Animal, filters: AnimalFilters): boolean {
   const breed = animal.breed?.trim() || "Unspecified";
   const owner = animal.owner.trim() || "Unspecified owner";
@@ -9,7 +56,7 @@ export function matchesAnimalFilters(animal: Animal, filters: AnimalFilters): bo
   const classification = animal.classification ?? "Pet";
   return (filters.breed === "All" || breed === filters.breed)
     && (filters.species === "All" || animal.species === filters.species)
-    && (filters.owner === "All" || owner === filters.owner)
+    && (filters.owner === "All" || normalizeOwnerName(owner) === normalizeOwnerName(filters.owner))
     && (filters.location === "All" || location.toLocaleLowerCase().includes(filters.location.toLocaleLowerCase()))
     && (filters.classification === "All" || classification === filters.classification);
 }

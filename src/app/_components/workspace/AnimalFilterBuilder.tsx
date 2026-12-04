@@ -24,7 +24,7 @@ export default function AnimalFilterBuilder({ filters, onChange, breeds, owners,
   const categories: { key: FilterKey; label: string; options: FilterOption[] }[] = [
     { key: "breed", label: "Breed", options: [{ value: "All", label: "All breeds" }, ...breeds.map((value) => ({ value, label: value }))] },
     { key: "species", label: "Species", options: [{ value: "All", label: "All species" }, { value: "Dog", label: "Dog" }, { value: "Cat", label: "Cat" }] },
-    { key: "owner", label: "Owner", options: [{ value: "All", label: "All owners" }, ...owners.map(([value, count]) => ({ value, label: `${value} (${count} ${count === 1 ? "pet" : "pets"})` }))] },
+    { key: "owner", label: "Owner", options: [{ value: "All", label: "All owners" }, ...owners.map(([value, count]) => ({ value, label: `${value} (${count} ${count === 1 ? "animal" : "animals"})` }))] },
     { key: "location", label: "Location / purok", options: [{ value: "All", label: "All locations" }, ...locations.map((value) => ({ value, label: value }))] },
     { key: "classification", label: "Classification", options: [{ value: "All", label: "Pets and strays" }, { value: "Pet", label: "Pets" }, { value: "Stray", label: "Strays" }] },
   ];
@@ -88,7 +88,7 @@ export default function AnimalFilterBuilder({ filters, onChange, breeds, owners,
       </div>
 
       {isOpen && <div className="animal-filter-menu" role="dialog" aria-label="Add animal filter">
-        <label className="animal-filter-search"><Search size={15} /><input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder={activeCategory ? `Filter ${activeCategory.label.toLowerCase()}...` : "Filter by..."} />{search && <button type="button" aria-label="Clear search" onClick={() => setSearch("")}><X size={14} /></button>}</label>
+        <label className="animal-filter-search"><Search size={15} /><input autoFocus autoCapitalize="none" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={activeCategory ? `Filter ${activeCategory.label.toLowerCase()}...` : "Filter by..."} />{search && <button type="button" aria-label="Clear search" onClick={() => setSearch("")}><X size={14} /></button>}</label>
         {activeCategory ? <>
           <button type="button" className="animal-filter-back" onClick={() => { setActiveKey(null); setSearch(""); }}><ChevronLeft size={15} /> All filters <span>{activeCategory.label}</span></button>
           <div className="animal-filter-options" role="listbox" aria-label={`${activeCategory.label} choices`}>

@@ -325,13 +325,13 @@ export default function UsersPanel({ profiles }: { profiles: Profile[] }) {
                   <p className="admin-confirm-text">Set a specific new password for <strong>{resetTarget.full_name}</strong>. Their current password stops working immediately.</p>
                   <label className="admin-form-label">New password
                     <div className="password-field">
-                      <input className="admin-form-select" type={showCustomPassword ? "text" : "password"} minLength={8} autoComplete="new-password" value={customPassword} onChange={(e) => setCustomPassword(e.target.value)} placeholder="At least 8 characters" />
+                      <input className="admin-form-select" aria-label="New password" type={showCustomPassword ? "text" : "password"} minLength={8} autoComplete="new-password" value={customPassword} onChange={(e) => setCustomPassword(e.target.value)} placeholder="At least 8 characters" />
                       <button type="button" className="password-toggle" aria-label={showCustomPassword ? "Hide password" : "Show password"} aria-pressed={showCustomPassword} onClick={() => setShowCustomPassword((current) => !current)}>{showCustomPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
                     </div>
                   </label>
                   <label className="admin-form-label">Confirm password
                     <div className="password-field">
-                      <input className="admin-form-select" type={showConfirmPassword ? "text" : "password"} minLength={8} autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Re-type the password" />
+                      <input className="admin-form-select" aria-label="Confirm password" type={showConfirmPassword ? "text" : "password"} minLength={8} autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Re-type the password" />
                       <button type="button" className="password-toggle" aria-label={showConfirmPassword ? "Hide password" : "Show password"} aria-pressed={showConfirmPassword} onClick={() => setShowConfirmPassword((current) => !current)}>{showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
                     </div>
                   </label>

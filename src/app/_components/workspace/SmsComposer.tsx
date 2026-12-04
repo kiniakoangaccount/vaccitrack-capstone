@@ -173,6 +173,7 @@ export function SmsComposer() {
         <label>
           Message
           <textarea
+            autoCapitalize="sentences"
             rows={5}
             maxLength={320}
             value={message}
