@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter, usePathname } from "next/navigation";
 import {
   Activity,
@@ -53,7 +54,7 @@ import OwnerAppointmentConfirmations from "@/app/_components/workspace/OwnerAppo
 import { getOwnProfilePictureUrl } from "@/app/_features/profile/profile-actions";
 import LocationSearch from "@/app/_components/maps/LocationSearch";
 import PurokSuggestionSearch from "@/app/_components/maps/PurokSuggestionSearch";
-import { isWithinEstefaniaSearchArea, purokOptions, getAnimalStatus, getVaccinationDueDate } from "@/lib/map-data";
+import { isWithinEstefaniaSearchArea, purokOptions, getAnimalStatus } from "@/lib/map-data";
 import { capitalizeFirstLetter } from "@/lib/animal-names";
 import { VACCINE_DATA } from "@/lib/vaccine-data";
 import { addMonthsToDateIso, todayLocalIso } from "@/lib/dates";
@@ -80,7 +81,6 @@ import {
   groupAnimalsByOwner,
   matchesAnimalFilters,
   statusStyles,
-  summarizeReportDimension,
 } from "@/app/_features/animals/animal-analytics";
 import { ReportExportMenu, ReportSectionView } from "@/app/_components/workspace/VaccinationReportComponents";
 import type { Animal, AnimalFilters, ReportData, ReportId, UserNotification } from "@/app/_features/workspace/workspace-types";
@@ -287,6 +287,15 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
   const [poundError, setPoundError] = useState("");
   const [confirmDialog, setConfirmDialog] = useState<{ title: string; message: string; confirmLabel?: string; danger?: boolean; onConfirm: () => void } | null>(null);
   const supabaseConfigured = Boolean(createClient());
+
+  function updateRegistrySearch(value: string) {
+    setQuery(value);
+    setRegistryPage(0);
+  }
+  function updateRegistryFilters(nextFilters: AnimalFilters) {
+    setRegistryFilters(nextFilters);
+    setRegistryPage(0);
+  }
 
   useEffect(() => {
     if (!showNotifications) return;
@@ -767,8 +776,6 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
       && (!normalized || [animal.name, animal.owner, animal.purok, animal.species].some((value) => value.toLowerCase().includes(normalized))));
   }, [animalRecords, query, registryFilters]);
   const registryOwnerGroups = useMemo(() => groupAnimalsByOwner(filteredRegistryAnimals), [filteredRegistryAnimals]);
-  // Reset to page 1 whenever the filtered set changes
-  useEffect(() => { setRegistryPage(0); }, [filteredRegistryAnimals]);
   const planningDateRange = (() => {
     const from = todayLocalIso();
     const cutoff = new Date(`${from}T00:00:00`);
@@ -880,19 +887,6 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
   const coverageByBreed = buildCoverageBreakdown(reportAnimals, (animal) => animal.breed?.trim() || "Unspecified");
   const coverageByAgeGroup = buildCoverageBreakdown(reportAnimals, (animal) => ageGroupLabel(animal.age), AGE_GROUP_ORDER);
   const coverageByVaccine = buildCoverageBreakdown(reportAnimals, (animal) => animal.vaccineType?.trim() || "Not recorded");
-
-  const reportByBreed = useMemo(() => summarizeReportDimension(reportAnimals, (animal) => animal.breed?.trim() || "Unknown"), [reportAnimals]);
-  const reportByAge = useMemo(() => summarizeReportDimension(reportAnimals, (animal) => {
-    const months = animal.age ?? -1;
-    if (months < 0) return "Unknown";
-    if (months < 12) return "0-11 months";
-    if (months < 36) return "1-2 years";
-    if (months < 84) return "3-6 years";
-    if (months < 120) return "7-9 years";
-    return "10+ years";
-  }), [reportAnimals]);
-  const reportByVaccine = useMemo(() => summarizeReportDimension(reportAnimals, (animal) => animal.vaccineType?.trim() || "Unknown"), [reportAnimals]);
-  const reportByPurok = useMemo(() => summarizeReportDimension(reportAnimals, (animal) => animal.purok?.trim() || "Unassigned"), [reportAnimals]);
 
   const strayAnimals = useMemo(() => {
     const normalized = poundQuery.trim().toLowerCase();
@@ -1479,6 +1473,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
     }
 
     setAnimalRecords((current) => [fallbackRecord, ...current]);
+    setRegistryPage(0);
     setPetImageFiles([]);
     setForm({ name: "", species: "Dog", classification: "Pet", neutered: "Not neutered", breed: "", age: "", sex: "", color: "", owner: "", contact: "", impoundArea: "", purok: purokOptions[0].name, vaccinated: false, vaccineDate: "", vaccineType: firstVaccineFor("Dog"), nextDue: "", latitude: "", longitude: "", notes: "" });
     setShowRegister(false);
@@ -1519,7 +1514,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
             <div className="profile-menu-wrap">
               <button className="profile-button" aria-haspopup="menu" aria-expanded={showAccountMenu} onClick={() => { if (authUser) { setShowAccountMenu((current) => !current); setShowNotifications(false); } else { setActiveTab("Feedback"); } }}>
                 {authUser?.profilePictureUrl
-                  ? <img className="profile-button-image" src={authUser.profilePictureUrl} alt="" />
+                  ? <Image className="profile-button-image" src={authUser.profilePictureUrl} alt="" width={24} height={24} unoptimized />
                   : <CircleUserRound size={20} />}
                 <span>{authUser ? authUser.fullName.slice(0, 2).toUpperCase() : "MC"}</span>
               </button>
@@ -1548,8 +1543,8 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                 <div><p className="eyebrow">REGISTRY MANAGEMENT</p><h2>{isClient ? "My registered animals" : "All animal records"}</h2><p>{isClient ? "Review your registered pets and their vaccination schedules." : "Search, review, and register dogs and cats across every purok."}</p></div>
                 <div className="module-actions"><button className="secondary-button" onClick={handleExportCsv} disabled={isExporting} data-loading={isExporting ? "true" : undefined} aria-busy={isExporting}><FileText size={15} /> {isExporting ? "Exporting..." : isClient ? "Export my report" : "Export CSV"}</button>{canManageAnimals && <button className="primary-button" onClick={() => setShowRegister(true)}><Plus size={17} /> New record</button>}</div>
               </div>
-              <PurokSuggestionSearch className="wide-search" ariaLabel="Search all animals" placeholder="Search name, owner, purok, or species..." value={query} options={riskPurokNames} onChange={setQuery} />
-              <AnimalFilterBuilder filters={registryFilters} onChange={setRegistryFilters} breeds={animalFilterOptions.breeds} owners={animalFilterOptions.owners} locations={riskPurokNames} />
+              <PurokSuggestionSearch className="wide-search" ariaLabel="Search all animals" placeholder="Search name, owner, purok, or species..." value={query} options={riskPurokNames} onChange={updateRegistrySearch} />
+              <AnimalFilterBuilder filters={registryFilters} onChange={updateRegistryFilters} breeds={animalFilterOptions.breeds} owners={animalFilterOptions.owners} locations={riskPurokNames} />
               <p className="registry-filter-count" role="status" aria-live="polite">Showing {filteredRegistryAnimals.length} of {animalRecords.length} animals{query.trim() ? " matching the search and selected filters." : " matching the selected filters."}</p>
               <div className="table-wrap module-table"><table>
                 <thead><tr><th>Animal</th><th>Pet owner / contact</th><th>Pin area</th><th>Impound area</th><th>Last vaccinated</th><th>Next due</th><th>Status</th></tr></thead>
@@ -1876,7 +1871,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
             <div className="panel-heading registry-heading">
               <div><h2>{isClient ? "Your recent registry activity" : "Recent registry activity"}</h2><p>Showing up to 5 most recently added animals</p></div>
               <div className="registry-tools">
-                <PurokSuggestionSearch ariaLabel="Search registry" placeholder="Search registry..." value={query} options={riskPurokNames} onChange={setQuery} />
+                <PurokSuggestionSearch ariaLabel="Search registry" placeholder="Search registry..." value={query} options={riskPurokNames} onChange={updateRegistrySearch} />
                 {!isViewer && <button className="text-button" onClick={() => setActiveTab("Registry")}>View registry <ArrowRight size={15} aria-hidden="true" /></button>}
               </div>
             </div>
