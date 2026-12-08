@@ -259,10 +259,23 @@ export default function LeafletMap({
       zoomOutTitle: "Zoom out to the Estefania area limit",
     }).addTo(map);
 
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    let usedFallbackBasemap = false;
+    const primaryBasemap = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    }).addTo(map);
+    });
+    const fallbackBasemap = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+      subdomains: "abcd",
+      maxZoom: 20,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    });
+    primaryBasemap.on("tileerror", () => {
+      if (usedFallbackBasemap) return;
+      usedFallbackBasemap = true;
+      map.removeLayer(primaryBasemap);
+      fallbackBasemap.addTo(map);
+    });
+    primaryBasemap.addTo(map);
 
     const heatCanvasElement = L.DomUtil.create("canvas", "vaccitrack-heat-canvas");
     heatCanvasElement.setAttribute("aria-hidden", "true");
@@ -405,18 +418,7 @@ export default function LeafletMap({
     const container = deckMapRef.current;
     const map = new MapLibreMap({
       container,
-      style: {
-        version: 8,
-        sources: {
-          osm: {
-            type: "raster",
-            tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-            tileSize: 256,
-            attribution: "&copy; OpenStreetMap contributors",
-          },
-        },
-        layers: [{ id: "osm", type: "raster", source: "osm" }],
-      },
+      style: "https://tiles.openfreemap.org/styles/liberty",
       center: [122.987, 10.6695],
       zoom: 14,
       pitch: 45,
