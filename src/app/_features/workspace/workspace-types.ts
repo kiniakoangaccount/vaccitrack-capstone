@@ -1,4 +1,5 @@
 import type { PoundStatus } from "@/app/_features/animals/pound-actions";
+import type { AnimalStatus } from "@/lib/map-data";
 
 export type Animal = {
   id: number | string;
@@ -13,7 +14,7 @@ export type Animal = {
   owner: string;
   purok: string;
   vaccinated: boolean;
-  status: "Vaccinated" | "Due soon" | "Expired" | "Unvaccinated";
+  status: AnimalStatus;
   vaccineDate?: string | null;
   nextDueDate: string | null;
   nextDue: string;

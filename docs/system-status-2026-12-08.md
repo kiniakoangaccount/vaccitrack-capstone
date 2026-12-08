@@ -4,9 +4,9 @@ Report date: December 8, 2026
 
 ## Summary
 
-The repository is currently synchronized with `origin/master`. The latest pushed commit is `f669ff2`, titled "fix: resolve lint and image warnings".
+The repository is currently synchronized with `origin/master`. The latest pushed commit is `86fb7bb`.
 
-The production build and lint validation pass. One map reliability change is currently uncommitted.
+The production build and lint validation pass. Map reliability and status-consistency changes are in the current working tree and have not been committed.
 
 ## What changed
 
@@ -17,6 +17,12 @@ The production build and lint validation pass. One map reliability change is cur
 - Added consistent status colors for current, due soon, expired, and never-vaccinated animals.
 - Added map search and filtering.
 - Added Leaflet fallback handling for the standard basemap.
+- Added visible loading and failure feedback for Leaflet tile loading and 2.5D map startup, including a retry action.
+- Delayed Leaflet provider fallback until primary tiles have had time to load, avoiding provider switches on a single transient tile error.
+- Limited 2.5D startup failure handling to a load timeout so an isolated MapLibre tile error does not tear down the view.
+- Scaled animal and cluster icons with map zoom while keeping them within readable size bounds.
+- Corrected the purok never-vaccinated count to use the canonical vaccination status.
+- Removed the disabled heatmap implementation and restored marker clustering with click-to-expand and spiderfying at maximum zoom.
 - Changed the 2.5D basemap to OpenFreeMap using a MapLibre GL style.
 
 ### 2.5D visualization
@@ -33,6 +39,7 @@ The production build and lint validation pass. One map reliability change is cur
 - Replaced the theme initialization effect that triggered React lint errors.
 - Replaced raw profile `<img>` elements with Next.js `Image` components.
 - Added Next.js image hostname configuration for Supabase signed URLs.
+- Shared the canonical `AnimalStatus` type with workspace and map data.
 
 ### Repository integration
 
@@ -44,29 +51,25 @@ The production build and lint validation pass. One map reliability change is cur
 
 ### Map loading
 
-- Commit and push the remaining basemap fallback change in `src/app/_components/maps/LeafletMap.tsx`.
-- Verify tile loading over HTTP and HTTPS on the deployed environment.
-- Add visible error feedback if both the primary and fallback basemaps fail.
+- Verify primary and fallback tile loading over HTTP and HTTPS on the deployed environment.
+- Confirm visible error feedback when both the primary and fallback basemaps fail.
 - Recheck map sizing after navigation, mobile browser address-bar changes, and tab resizing.
-- Add an explicit loading state for MapLibre and deck.gl initialization.
 
 ### 2.5D map
 
 - Verify that deck.gl columns remain aligned with MapLibre after pitch, bearing, and zoom changes.
-- Confirm that column heights and positions use the same units and scale as the database counts.
-- Verify that selected filters update the 2.5D columns and ranked list together.
-- Add click or hover details for 2.5D columns.
+- Check rendered column heights and positions against real database counts.
+- Confirm click details and filter updates with real records.
 - Decide whether 2.5D should remain optional or become the default.
 
 ### Status and filter consistency
 
-- Standardize status names across the database, API, Leaflet, and 2.5D views.
-- Keep internal statuses separate from display labels:
+- Confirm status handling across database records, API results, Leaflet, and 2.5D views.
+- Keep canonical statuses separate from display labels:
   - Vaccinated or Current
   - Due soon
   - Overdue or Expired
   - Unvaccinated or Never vaccinated
-- Replace the remaining no-state heat and cluster variables with an intentional view implementation or remove unused legacy code.
 
 ### Runtime and browser validation
 
@@ -80,13 +83,14 @@ The production build and lint validation pass. One map reliability change is cur
 
 | Area | Status |
 |---|---|
-| Git branch | Clean except for one uncommitted map fallback change |
+| Git branch | `master`; implementation changes are uncommitted |
 | Remote synchronization | `master` matches `origin/master` |
-| Latest pushed commit | `f669ff2 fix: resolve lint and image warnings` |
+| Latest pushed commit | `86fb7bb` |
 | Production build | Passing |
 | ESLint | Passing |
-| Leaflet basemap fallback | Implemented but uncommitted |
-| OpenFreeMap 2.5D style | Implemented but uncommitted |
+| Leaflet basemap fallback | Committed; visible loading and failure feedback added in working tree |
+| OpenFreeMap 2.5D style | Implemented; loading and startup failure feedback added in working tree |
+| Status model and marker interaction | Canonical status type shared; clustering restored; heatmap implementation removed |
 | Browser visual validation | Not complete because the shared local pages remained on the workspace-loading state |
 | Mobile validation | Not complete |
 | 2.5D runtime validation | Not complete with real browser WebGL and tile loading |
@@ -179,13 +183,10 @@ Requirements:
 
 ## Recommended implementation path
 
-1. Commit and push the basemap fallback change.
-2. Keep Leaflet for coordinate picking and familiar marker interactions.
-3. Use OpenFreeMap MapLibre GL JS for the 2.5D view.
-4. Keep deck.gl as the column-layer renderer.
-5. Add a basemap status indicator that reports tile or style loading failures.
-6. Run authenticated desktop and mobile browser tests.
-7. Add a MapLibre/OpenFreeMap health check and replace public tile URLs with a configured environment variable if deployment traffic grows.
+1. Keep Leaflet for coordinate picking and familiar marker interactions.
+2. Use OpenFreeMap MapLibre GL JS for the 2.5D view, with deck.gl as the column-layer renderer.
+3. Run authenticated desktop and mobile browser validation with real Supabase records.
+4. Add a MapLibre/OpenFreeMap health check and replace public tile URLs with a configured environment variable if deployment traffic grows.
 
 ## Implementation references
 
