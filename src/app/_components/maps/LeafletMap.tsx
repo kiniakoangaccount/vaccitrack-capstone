@@ -7,10 +7,6 @@ import L from "leaflet";
 import "leaflet.markercluster";
 import "leaflet/dist/leaflet.css";
 import "leaflet.markercluster/dist/MarkerCluster.css";
-import { Map as MapLibreMap, NavigationControl } from "maplibre-gl";
-import "maplibre-gl/dist/maplibre-gl.css";
-import { Deck } from "@deck.gl/core";
-import { ColumnLayer, ScatterplotLayer } from "@deck.gl/layers";
 import { ESTEFANIA_SEARCH_VIEWBOX, isWithinEstefaniaSearchArea, type AnimalStatus } from "@/lib/map-data";
 import { escapeHtml, normalizeName, resolvePosition, type PlacedAnimal } from "@/lib/map-position";
 
@@ -101,7 +97,6 @@ function animalIcon(color: string, species: string, approximate: boolean, size: 
 }
 
 type MapVaccinationCategory = "Vaccinated" | "Expiring soon" | "Expired" | "Unvaccinated";
-const COLUMN_METERS_PER_ANIMAL = 20;
 const clusterMarkerColors = new WeakMap<L.Marker, string>();
 const animalMarkerDetails = new WeakMap<L.Marker, { species: string; approximate: boolean }>();
 
@@ -162,24 +157,17 @@ export default function LeafletMap({
   onMapReady,
 }: LeafletMapProps) {
   const mapRef = useRef<HTMLDivElement>(null);
-  const deckMapRef = useRef<HTMLDivElement>(null);
   const mapInstance = useRef<L.Map | null>(null);
-  const mapLibreInstance = useRef<MapLibreMap | null>(null);
-  const deckInstance = useRef<Deck<null> | null>(null);
   const markersLayer = useRef<L.MarkerClusterGroup | null>(null);
   const purokSummaryLayer = useRef<L.LayerGroup | null>(null);
   const [leafletBasemapStatus, setLeafletBasemapStatus] = useState<"loading" | "ready" | "fallback" | "error">("loading");
-  const [deckMapStatus, setDeckMapStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
-  const [deckMapError, setDeckMapError] = useState<string | null>(null);
-  const [deckMapAttempt, setDeckMapAttempt] = useState(0);
-  const [mapView, setMapView] = useState<"Purok summary" | "Animals" | "2.5D">("Purok summary");
+  const [mapView, setMapView] = useState<"Purok summary" | "Animals">("Purok summary");
   const [speciesFilter, setSpeciesFilter] = useState("All");
   const [classificationFilter, setClassificationFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("All");
   const [purokFilter, setPurokFilter] = useState("");
   const [mapSearch, setMapSearch] = useState("");
   const [selectedId, setSelectedId] = useState<MapAnimal["id"] | null>(null);
-  const [selectedPurokId, setSelectedPurokId] = useState<MapPurok["id"] | null>(null);
 
   // Read the latest pickMode/onPickCoordinates from the click handler via refs
   // instead of the effect below, so the map is created once per mount and
@@ -418,183 +406,6 @@ export default function LeafletMap({
     }
   }, [purokSummary, mapView]);
 
-  useEffect(() => {
-    if (mapView !== "2.5D" || mapLibreInstance.current || !deckMapRef.current) return;
-
-    const container = deckMapRef.current;
-    setDeckMapStatus("loading");
-    setDeckMapError(null);
-    let map: MapLibreMap | null = null;
-    let deck: Deck<null> | null = null;
-    let observer: ResizeObserver | null = null;
-    let canvas: HTMLCanvasElement | null = null;
-    let initializationFailureTimer: ReturnType<typeof setTimeout> | undefined;
-    let mapLoadTimer: ReturnType<typeof setTimeout> | undefined;
-    let cancelled = false;
-    let styleLoaded = false;
-    const initialize = () => {
-      try {
-        if (cancelled) return;
-
-        const createdMap = new MapLibreMap({
-          container,
-          style: "https://tiles.openfreemap.org/styles/liberty",
-          center: [122.987, 10.6695],
-          zoom: 14,
-          pitch: 45,
-          bearing: 0,
-          maxBounds: [
-            [ESTEFANIA_SEARCH_VIEWBOX.west, ESTEFANIA_SEARCH_VIEWBOX.south],
-            [ESTEFANIA_SEARCH_VIEWBOX.east, ESTEFANIA_SEARCH_VIEWBOX.north],
-          ],
-        });
-        map = createdMap;
-        mapLibreInstance.current = createdMap;
-        createdMap.addControl(new NavigationControl({ visualizePitch: true }), "top-right");
-        createdMap.once("style.load", () => {
-          styleLoaded = true;
-          if (mapLoadTimer) clearTimeout(mapLoadTimer);
-          if (!cancelled) setDeckMapStatus("ready");
-        });
-        mapLoadTimer = setTimeout(() => {
-          if (styleLoaded || cancelled) return;
-          observer?.disconnect();
-          deck?.finalize();
-          createdMap.remove();
-          canvas?.remove();
-          mapLibreInstance.current = null;
-          deckInstance.current = null;
-          setDeckMapStatus("error");
-          setDeckMapError("The 2.5D map style did not initialize. Check the connection and try again.");
-        }, 15000);
-
-        canvas = document.createElement("canvas");
-        canvas.className = "leaflet-deck-canvas";
-        container.appendChild(canvas);
-        const syncView = () => {
-          const center = createdMap.getCenter();
-          deckInstance.current?.setProps({
-            viewState: {
-              longitude: center.lng,
-              latitude: center.lat,
-              zoom: createdMap.getZoom(),
-              pitch: createdMap.getPitch(),
-              bearing: createdMap.getBearing(),
-            },
-          });
-        };
-        createdMap.on("move", syncView);
-        createdMap.on("zoom", syncView);
-        createdMap.on("rotate", syncView);
-        createdMap.on("pitch", syncView);
-
-        const createdDeck = new Deck({
-          canvas,
-          parent: container,
-          width: "100%",
-          height: "100%",
-          controller: false,
-          viewState: { longitude: 122.987, latitude: 10.6695, zoom: 14, pitch: 45, bearing: 0 },
-        });
-        deck = createdDeck;
-        deckInstance.current = createdDeck;
-        createdMap.on("click", async (event) => {
-          const [picked] = await createdDeck.pickObjectsAsync({
-            x: event.point.x,
-            y: event.point.y,
-            maxObjects: 1,
-          });
-          if (cancelled) return;
-          const object = picked?.object as { purok?: { id?: number } } | undefined;
-          setSelectedPurokId(object?.purok?.id ?? null);
-        });
-        observer = new ResizeObserver(() => {
-          createdMap.resize();
-          createdDeck.setProps({ width: container.clientWidth, height: container.clientHeight });
-        });
-        observer.observe(container);
-        createdMap.resize();
-      } catch {
-        if (cancelled) return;
-        observer?.disconnect();
-        deck?.finalize();
-        map?.remove();
-        canvas?.remove();
-        mapLibreInstance.current = null;
-        deckInstance.current = null;
-        initializationFailureTimer = setTimeout(() => {
-          setDeckMapStatus("error");
-          setDeckMapError("The 2.5D map could not start. Your browser may not support WebGL.");
-        }, 0);
-      }
-    };
-    initialize();
-
-    return () => {
-      cancelled = true;
-      if (initializationFailureTimer) clearTimeout(initializationFailureTimer);
-      if (mapLoadTimer) clearTimeout(mapLoadTimer);
-      observer?.disconnect();
-      deck?.finalize();
-      deckInstance.current = null;
-      map?.remove();
-      mapLibreInstance.current = null;
-      container.querySelector(".leaflet-deck-canvas")?.remove();
-    };
-  }, [mapView, deckMapAttempt]);
-
-  useEffect(() => {
-    const deck = deckInstance.current;
-    if (!deck || mapView !== "2.5D" || deckMapStatus !== "ready") return;
-    const neverData = purokSummary.filter((item) => item.never > 0);
-    const expiredData = purokSummary.filter((item) => item.expired > 0);
-    const coveredData = purokSummary.filter((item) => item.never + item.expired === 0);
-    deck.setProps({
-      getTooltip: ({ object }) => {
-        if (!object) return null;
-        const item = object as { purok: { name: string }; never: number; expired: number };
-        return { text: `${item.purok.name}: ${item.never} never vaccinated, ${item.expired} expired` };
-      },
-      layers: [
-        new ColumnLayer({
-          id: "never-vaccinated-columns",
-          data: neverData,
-          diskResolution: 20,
-          radius: 55,
-          radiusUnits: "meters",
-          elevationScale: COLUMN_METERS_PER_ANIMAL,
-          extruded: true,
-          pickable: true,
-          getPosition: (item) => [item.purok.longitude, item.purok.latitude],
-          getElevation: (item) => item.never,
-          getFillColor: [214, 62, 70],
-        }),
-        new ColumnLayer({
-          id: "expired-vaccination-columns",
-          data: expiredData,
-          diskResolution: 20,
-          radius: 55,
-          radiusUnits: "meters",
-          elevationScale: COLUMN_METERS_PER_ANIMAL,
-          extruded: true,
-          pickable: true,
-          getPosition: (item) => [item.purok.longitude, item.purok.latitude, item.never * COLUMN_METERS_PER_ANIMAL],
-          getElevation: (item) => item.expired,
-          getFillColor: [240, 140, 46],
-        }),
-        new ScatterplotLayer({
-          id: "protected-puroks",
-          data: coveredData,
-          radiusUnits: "meters",
-          getRadius: 35,
-          getPosition: (item) => [item.purok.longitude, item.purok.latitude],
-          getFillColor: [46, 150, 96],
-          pickable: true,
-        }),
-      ],
-    });
-  }, [purokSummary, mapView, deckMapStatus]);
-
   // Animal markers
   useEffect(() => {
     const cluster = markersLayer.current;
@@ -642,7 +453,6 @@ export default function LeafletMap({
 
   const selectedPlaced = selectedId === null ? null : (placed.find((p) => p.animal.id === selectedId) ?? null);
   const selectedAnimal = mapView === "Animals" ? selectedPlaced?.animal ?? null : null;
-  const selectedPurok = selectedPurokId === null ? null : (purokSummary.find((item) => item.purok.id === selectedPurokId) ?? null);
 
   return (
     <div className="leaflet-map-wrap">
@@ -668,7 +478,7 @@ export default function LeafletMap({
         {!pickMode && <LocationSearch label="Search by purok:" value={purokFilter} options={puroks.map((purok) => purok.name)} placeholder="Type a purok name..." onChange={setPurokFilter} compact className="leaflet-purok-filter" />}
         {!pickMode && (
           <div className="leaflet-map-views" aria-label="Map view">
-            {(["Purok summary", "Animals", "2.5D"] as const).map((view) => (
+            {(["Purok summary", "Animals"] as const).map((view) => (
               <button
                 type="button"
                 key={view}
@@ -676,7 +486,6 @@ export default function LeafletMap({
                 className={`leaflet-toggle${mapView === view ? " active" : ""}`}
                 onClick={() => {
                   setSelectedId(null);
-                  setSelectedPurokId(null);
                   setMapView(view);
                 }}
               >
@@ -694,14 +503,8 @@ export default function LeafletMap({
             `${unplacedCount} ${unplacedCount === 1 ? "animal is" : "animals are"} not on the map because no valid location or purok was found.`}
         </div>
       )}
-      <div ref={mapRef} className={`leaflet-map-canvas${mapView === "2.5D" ? " leaflet-map-canvas-hidden" : ""}`} />
-      <div ref={deckMapRef} className={`leaflet-map-canvas leaflet-map-2d${mapView === "2.5D" ? " leaflet-map-canvas-visible" : ""}`} />
-      {mapView === "2.5D" && deckMapStatus !== "ready" && deckMapStatus !== "idle" ? (
-        <div className={`leaflet-map-feedback${deckMapStatus === "error" ? " is-error" : ""}`} role={deckMapStatus === "error" ? "alert" : "status"}>
-          <span>{deckMapStatus === "loading" ? "Loading 2.5D map…" : deckMapError}</span>
-          {deckMapStatus === "error" && <button type="button" onClick={() => setDeckMapAttempt((attempt) => attempt + 1)}>Try again</button>}
-        </div>
-      ) : mapView !== "2.5D" && leafletBasemapStatus !== "ready" ? (
+      <div ref={mapRef} className="leaflet-map-canvas" />
+      {leafletBasemapStatus !== "ready" ? (
         <div className={`leaflet-map-feedback${leafletBasemapStatus === "error" ? " is-error" : ""}`} role={leafletBasemapStatus === "error" ? "alert" : "status"}>
           <span>{leafletBasemapStatus === "loading" ? "Loading map tiles…" : leafletBasemapStatus === "fallback" ? "Primary basemap unavailable. Showing fallback tiles." : "Map tiles are unavailable. Animal locations may still be incomplete."}</span>
         </div>
@@ -721,11 +524,7 @@ export default function LeafletMap({
             {purokSummary.map((item) => (
               <li key={item.purok.id}>
                 <button type="button" onClick={() => {
-                  if (mapView === "2.5D") {
-                    mapLibreInstance.current?.flyTo({ center: [item.purok.longitude, item.purok.latitude], zoom: 17, pitch: 45 });
-                  } else {
-                    mapInstance.current?.setView([item.purok.latitude, item.purok.longitude], 17);
-                  }
+                  mapInstance.current?.setView([item.purok.latitude, item.purok.longitude], 17);
                 }}>
                   <span><strong>{item.purok.name}</strong><small>{item.never} never vaccinated, {item.expired} expired</small></span>
                   <b>{item.never + item.expired}</b>
@@ -754,19 +553,6 @@ export default function LeafletMap({
             <div><dt>Vaccine</dt><dd>{selectedAnimal.vaccineType || "Not recorded"}</dd></div>
             <div><dt>Last vaccinated</dt><dd>{formatMapDate(selectedAnimal.vaccineDate)}</dd></div>
             <div><dt>Next due</dt><dd>{formatMapDate(selectedAnimal.nextDueDate)}</dd></div>
-          </dl>
-        </div>
-      )}
-      {mapView === "2.5D" && selectedPurok && (
-        <div className="leaflet-popup" role="region" aria-label={`${selectedPurok.purok.name} purok details`} aria-live="polite">
-          <strong>{selectedPurok.purok.name}</strong>
-          <span>{selectedPurok.total} animals in current filters</span>
-          <button type="button" aria-label="Close purok details" className="leaflet-popup-close" onClick={() => setSelectedPurokId(null)}>×</button>
-          <dl className="leaflet-popup-details">
-            <div><dt>Never vaccinated</dt><dd>{selectedPurok.never}</dd></div>
-            <div><dt>Expired</dt><dd>{selectedPurok.expired}</dd></div>
-            <div><dt>Due soon</dt><dd>{selectedPurok.dueSoon}</dd></div>
-            <div><dt>Current</dt><dd>{selectedPurok.current}</dd></div>
           </dl>
         </div>
       )}

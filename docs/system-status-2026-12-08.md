@@ -4,34 +4,25 @@ Report date: December 8, 2026
 
 ## Summary
 
-The repository is currently synchronized with `origin/master`. The latest pushed commit is `86fb7bb`.
+The repository was synchronized with `origin/master` at `e8f2d59` before the current working-tree changes.
 
-The production build and lint validation pass. Map reliability and status-consistency changes are in the current working tree and have not been committed.
+The production build and lint validation pass. The current working tree removes the 2.5D map and its MapLibre/deck.gl dependencies.
 
 ## What changed
 
 ### Coverage map
 
-- Added Purok summary, Animals, and 2.5D map views.
+- Added Purok summary and Animals map views.
 - Added a ranked purok priority panel based on never-vaccinated and expired animals.
 - Added consistent status colors for current, due soon, expired, and never-vaccinated animals.
 - Added map search and filtering.
 - Added Leaflet fallback handling for the standard basemap.
-- Added visible loading and failure feedback for Leaflet tile loading and 2.5D map startup, including a retry action.
+- Added visible loading and failure feedback for Leaflet tile loading.
 - Delayed Leaflet provider fallback until primary tiles have had time to load, avoiding provider switches on a single transient tile error.
-- Limited 2.5D startup failure handling to a load timeout so an isolated MapLibre tile error does not tear down the view.
 - Scaled animal and cluster icons with map zoom while keeping them within readable size bounds.
 - Corrected the purok never-vaccinated count to use the canonical vaccination status.
 - Removed the disabled heatmap implementation and restored marker clustering with click-to-expand and spiderfying at maximum zoom.
-- Changed the 2.5D basemap to OpenFreeMap using a MapLibre GL style.
-
-### 2.5D visualization
-
-- Installed MapLibre GL JS and deck.gl.
-- Added deck.gl column layers for never-vaccinated animals.
-- Added deck.gl column layers for expired animals.
-- Added green scatter markers for protected puroks.
-- Added ranked-list zooming for the 2.5D map.
+- Removed the 2.5D view and its MapLibre/deck.gl implementation and dependencies.
 
 ### Code quality
 
@@ -55,16 +46,9 @@ The production build and lint validation pass. Map reliability and status-consis
 - Confirm visible error feedback when both the primary and fallback basemaps fail.
 - Recheck map sizing after navigation, mobile browser address-bar changes, and tab resizing.
 
-### 2.5D map
-
-- Verify that deck.gl columns remain aligned with MapLibre after pitch, bearing, and zoom changes.
-- Check rendered column heights and positions against real database counts.
-- Confirm click details and filter updates with real records.
-- Decide whether 2.5D should remain optional or become the default.
-
 ### Status and filter consistency
 
-- Confirm status handling across database records, API results, Leaflet, and 2.5D views.
+- Confirm status handling across database records, API results, and Leaflet views.
 - Keep canonical statuses separate from display labels:
   - Vaccinated or Current
   - Due soon
@@ -77,49 +61,26 @@ The production build and lint validation pass. Map reliability and status-consis
 - Test with real Supabase records in desktop and mobile sizes.
 - Test portrait and landscape modes.
 - Verify that animal markers, approximate-location pins, and ranked purok entries use the same record set.
-- Check browser console errors for MapLibre WebGL, tile requests, and deck.gl.
+- Check browser console errors for tile requests.
 
 ## System status
 
 | Area | Status |
 |---|---|
-| Git branch | `master`; implementation changes are uncommitted |
-| Remote synchronization | `master` matches `origin/master` |
-| Latest pushed commit | `86fb7bb` |
+| Git branch | `master`; 2.5D removal is uncommitted |
+| Remote synchronization | `master` was synchronized at `e8f2d59` before current changes |
+| Latest pushed commit | `e8f2d59 fix: stabilize coverage map loading and interactions` |
 | Production build | Passing |
 | ESLint | Passing |
 | Leaflet basemap fallback | Committed; visible loading and failure feedback added in working tree |
-| OpenFreeMap 2.5D style | Implemented; loading and startup failure feedback added in working tree |
-| Status model and marker interaction | Canonical status type shared; clustering restored; heatmap implementation removed |
+| Map views | Purok summary and Animals; 2.5D removed in working tree |
+| Status model and marker interaction | Canonical status type shared; clustering enabled; heatmap removed |
 | Browser visual validation | Not complete because the shared local pages remained on the workspace-loading state |
 | Mobile validation | Not complete |
-| 2.5D runtime validation | Not complete with real browser WebGL and tile loading |
 
-## Map provider suggestions
+## Map provider
 
-### Recommended: OpenFreeMap
-
-OpenFreeMap is the best no-key default for this project.
-
-Benefits:
-
-- No API key or registration for the public instance.
-- MapLibre vector style support.
-- Data from OpenStreetMap.
-- Compatible with MapLibre GL JS and 2.5D deck.gl rendering.
-- No account or usage-secret configuration to add to the frontend.
-
-Use for:
-
-- 2.5D coverage visualization.
-- Development and public deployments.
-- Maps that need panning, pitching, and vector labels.
-
-Operational concern:
-
-- Public services can change or have availability limits. Keep a fallback provider or self-host later for mission-critical use.
-
-### Recommended fallback: CARTO basemaps
+CARTO is the Leaflet fallback basemap provider.
 
 CARTO is suitable for a fallback Leaflet tile provider.
 
@@ -133,37 +94,6 @@ Benefits:
 Operational concern:
 
 - Review the current public usage terms and avoid assuming an unrestricted production SLA.
-
-### Alternative: MapTiler
-
-MapTiler provides polished MapLibre styles and has a free tier.
-
-Benefits:
-
-- Strong basemap customization.
-- Vector maps and terrain options.
-- Good MapLibre and deck.gl compatibility.
-
-Requirements:
-
-- API key.
-- Usage quota and hosted-service configuration.
-- Environment variables for local and deployed environments.
-
-### Alternative: Stadia Maps
-
-Stadia Maps offers MapLibre-compatible basemaps and a free development tier.
-
-Benefits:
-
-- Good visual styles.
-- Vector basemaps.
-- Simple SDK integration.
-
-Requirements:
-
-- API key and domain or usage configuration.
-- Quota tracking.
 
 ### Alternative: OpenStreetMap direct tiles
 
@@ -183,10 +113,9 @@ Requirements:
 
 ## Recommended implementation path
 
-1. Keep Leaflet for coordinate picking and familiar marker interactions.
-2. Use OpenFreeMap MapLibre GL JS for the 2.5D view, with deck.gl as the column-layer renderer.
-3. Run authenticated desktop and mobile browser validation with real Supabase records.
-4. Add a MapLibre/OpenFreeMap health check and replace public tile URLs with a configured environment variable if deployment traffic grows.
+1. Keep Leaflet for coordinate picking and animal marker interactions.
+2. Run authenticated desktop and mobile browser validation with real Supabase records.
+3. Monitor public tile usage and move to a configured or self-hosted provider if deployment traffic grows.
 
 ## Implementation references
 
