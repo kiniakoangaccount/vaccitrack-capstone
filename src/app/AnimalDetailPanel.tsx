@@ -182,7 +182,7 @@ export default function AnimalDetailPanel({
             <dl className="animal-vaccination-status">
               <div>
                 <dt>Vaccination status</dt>
-                <dd><span className={`status ${animal.vaccinated ? "status-good" : animal.status === "Overdue" ? "status-danger" : "status-warn"}`}><i />{animal.status}</span></dd>
+                <dd><span className={`status ${animal.status === "Overdue" ? "status-danger" : animal.vaccinated ? "status-good" : "status-warn"}`}><i />{animal.status === "Overdue" ? "Expired" : animal.status}</span></dd>
               </div>
               <div>
                 <dt>Last vaccinated</dt>

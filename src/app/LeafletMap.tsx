@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
-import "leaflet.markercluster";
 import "leaflet/dist/leaflet.css";
-import "leaflet.markercluster/dist/MarkerCluster.css";
+import { Map as MapLibreMap, NavigationControl } from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import { Deck } from "@deck.gl/core";
+import { ColumnLayer, ScatterplotLayer } from "@deck.gl/layers";
 import { ESTEFANIA_SEARCH_VIEWBOX, isWithinEstefaniaSearchArea } from "@/lib/map-data";
 import { escapeHtml, normalizeName, resolvePosition, type PlacedAnimal } from "@/lib/map-position";
 
@@ -62,34 +64,30 @@ function markerHtml(color: string, species: string, approximate: boolean): strin
   return `<span style="background:${color};border-radius:50%;display:grid;place-items:center;width:26px;height:26px;box-sizing:border-box;${ring}">${speciesMarkerSvg(species)}</span>`;
 }
 
-function clusterHtml(count: number): string {
-  return `<span style="background:#2f8065;color:#fff;border:3px solid #fff;border-radius:50%;display:grid;place-items:center;width:36px;height:36px;box-sizing:border-box;font-weight:700;font-size:13px;box-shadow:0 1px 4px rgba(0,0,0,.35);">${count}</span>`;
-}
-
-type MapVaccinationCategory = "Vaccinated" | "Expiring soon" | "Overdue" | "Unvaccinated";
+type MapVaccinationCategory = "Current" | "Due soon" | "Expired" | "Never vaccinated";
 
 function vaccinationCategory(animal: MapAnimal): MapVaccinationCategory {
-  if (!animal.vaccinated) return "Unvaccinated";
-  if (animal.status === "Overdue") return "Overdue";
-  if (animal.status === "Due soon") return "Expiring soon";
-  return "Vaccinated";
+  if (!animal.vaccinated) return "Never vaccinated";
+  if (animal.status === "Overdue") return "Expired";
+  if (animal.status === "Due soon") return "Due soon";
+  return "Current";
 }
 
 function statusColor(category: MapVaccinationCategory): string {
   switch (category) {
-    case "Vaccinated": return "#2f8065";
-    case "Expiring soon": return "#f2c94c";
-    case "Overdue": return "#f28c28";
-    case "Unvaccinated": return "#d64545";
+    case "Current": return "#2e9660";
+    case "Due soon": return "#8cc665";
+    case "Expired": return "#f08c2e";
+    case "Never vaccinated": return "#d63e46";
   }
 }
 
 function statusClass(category: MapVaccinationCategory): string {
   switch (category) {
-    case "Vaccinated": return "status-good";
-    case "Expiring soon": return "status-warn";
-    case "Overdue": return "status-overdue";
-    case "Unvaccinated": return "status-danger";
+    case "Current": return "status-good";
+    case "Due soon": return "status-warn";
+    case "Expired": return "status-overdue";
+    case "Never vaccinated": return "status-danger";
   }
 }
 
@@ -126,19 +124,19 @@ export default function LeafletMap({
   onMapReady,
 }: LeafletMapProps) {
   const mapRef = useRef<HTMLDivElement>(null);
+  const deckMapRef = useRef<HTMLDivElement>(null);
   const mapInstance = useRef<L.Map | null>(null);
-  const markersLayer = useRef<L.MarkerClusterGroup | null>(null);
   const individualMarkersLayer = useRef<L.LayerGroup | null>(null);
-  const heatLayer = useRef<L.LayerGroup | null>(null);
-  const purokLayer = useRef<L.LayerGroup | null>(null);
-  const [showHeat, setShowHeat] = useState(true);
-  const [showClusters, setShowClusters] = useState(true);
-  const [showPuroks, setShowPuroks] = useState(false);
+  const purokSummaryLayer = useRef<L.LayerGroup | null>(null);
+  const mapLibreInstance = useRef<MapLibreMap | null>(null);
+  const deckInstance = useRef<Deck<null> | null>(null);
+  const [mapView, setMapView] = useState<"Purok summary" | "Animals" | "2.5D">("Purok summary");
   const [speciesFilter, setSpeciesFilter] = useState("All");
   const [classificationFilter, setClassificationFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("All");
   const [purokFilter, setPurokFilter] = useState("All");
   const [mapSearch, setMapSearch] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
   const [selectedId, setSelectedId] = useState<MapAnimal["id"] | null>(null);
 
   // Read the latest pickMode/onPickCoordinates from the click handler via refs
@@ -197,21 +195,8 @@ export default function LeafletMap({
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(map);
 
-    heatLayer.current = L.layerGroup().addTo(map);
-    purokLayer.current = L.layerGroup().addTo(map);
+    purokSummaryLayer.current = L.layerGroup().addTo(map);
     individualMarkersLayer.current = L.layerGroup().addTo(map);
-    markersLayer.current = L.markerClusterGroup({
-      showCoverageOnHover: false,
-      maxClusterRadius: 28,
-      spiderfyOnMaxZoom: true,
-      iconCreateFunction: (cluster) =>
-        L.divIcon({
-          className: "animal-cluster",
-          html: clusterHtml(cluster.getChildCount()),
-          iconSize: [36, 36],
-          iconAnchor: [18, 18],
-        }),
-    }).addTo(map);
 
     mapInstance.current = map;
 
@@ -255,10 +240,8 @@ export default function LeafletMap({
       observer.disconnect();
       map.remove();
       mapInstance.current = null;
-      markersLayer.current = null;
       individualMarkersLayer.current = null;
-      heatLayer.current = null;
-      purokLayer.current = null;
+      purokSummaryLayer.current = null;
     };
   }, []);
 
@@ -267,43 +250,220 @@ export default function LeafletMap({
     if (map) map.getContainer().style.cursor = pickMode ? "crosshair" : "";
   }, [pickMode]);
 
-  // Purok zone circles
   useEffect(() => {
-    if (!mapInstance.current || !purokLayer.current) return;
-    purokLayer.current.clearLayers();
-    if (!showPuroks) return;
+    if (mapView !== "2.5D" || mapLibreInstance.current || !deckMapRef.current) return;
 
-    for (const p of puroks) {
-      L.circle([p.latitude, p.longitude], { radius: 180, color: "#2f8065", weight: 2, fillColor: "#2f806520", fillOpacity: 0.15 })
-        .addTo(purokLayer.current)
-        .bindTooltip(`<strong>${escapeHtml(p.name)}</strong>`);
-    }
-  }, [puroks, showPuroks]);
+    const container = deckMapRef.current;
+    const map = new MapLibreMap({
+      container,
+      style: {
+        version: 8,
+        sources: {
+          osm: {
+            type: "raster",
+            tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+            tileSize: 256,
+            attribution: "&copy; OpenStreetMap contributors",
+          },
+        },
+        layers: [{ id: "osm", type: "raster", source: "osm" }],
+      },
+      center: [122.987, 10.6695],
+      zoom: 14,
+      pitch: 45,
+      bearing: 0,
+      maxBounds: [
+        [ESTEFANIA_SEARCH_VIEWBOX.west, ESTEFANIA_SEARCH_VIEWBOX.south],
+        [ESTEFANIA_SEARCH_VIEWBOX.east, ESTEFANIA_SEARCH_VIEWBOX.north],
+      ],
+    });
+    map.addControl(new NavigationControl({ visualizePitch: true }), "top-right");
+    mapLibreInstance.current = map;
 
-  // Animal markers + heatmap
-  useEffect(() => {
-    const cluster = markersLayer.current;
-    const individualMarkers = individualMarkersLayer.current;
-    const heat = heatLayer.current;
-    if (!mapInstance.current || !cluster || !individualMarkers || !heat) return;
+    const canvas = document.createElement("canvas");
+    canvas.className = "leaflet-deck-canvas";
+    container.appendChild(canvas);
 
-    cluster.clearLayers();
-    individualMarkers.clearLayers();
-    heat.clearLayers();
+    const syncView = () => {
+      const center = map.getCenter();
+      deckInstance.current?.setProps({
+        viewState: {
+          longitude: center.lng,
+          latitude: center.lat,
+          zoom: map.getZoom(),
+          pitch: map.getPitch(),
+          bearing: map.getBearing(),
+        },
+      });
+    };
+    map.on("move", syncView);
+    map.on("zoom", syncView);
+    map.on("rotate", syncView);
+    map.on("pitch", syncView);
 
+    const deck = new Deck({
+      canvas,
+      parent: container,
+      width: "100%",
+      height: "100%",
+      controller: false,
+      viewState: {
+        longitude: 122.987,
+        latitude: 10.6695,
+        zoom: 14,
+        pitch: 45,
+        bearing: 0,
+      },
+      getTooltip: ({ object }) => {
+        if (!object) return null;
+        const item = object as { purok: { name: string }; never: number; expired: number };
+        return {
+          text: `${item.purok.name}: ${item.never} never vaccinated, ${item.expired} expired`,
+        };
+      },
+    });
+    deckInstance.current = deck;
+
+    const observer = new ResizeObserver(() => {
+      map.resize();
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      deck.setProps({ width, height });
+    });
+    observer.observe(container);
+    map.resize();
+    syncView();
+
+    return () => {
+      observer.disconnect();
+      deck.finalize();
+      deckInstance.current = null;
+      map.remove();
+      mapLibreInstance.current = null;
+      container.querySelector(".leaflet-deck-canvas")?.remove();
+    };
+  }, [mapView]);
+
+  const visiblePlaced = useMemo(() => {
     const term = mapSearch.trim().toLowerCase();
-    const visible = placed.filter(({ animal: animal }) => {
+    return placed.filter(({ animal }) => {
       const classification = animal.classification ?? "Pet";
       const matchesSearch = !term || [animal.name, animal.owner, animal.purok, animal.species, classification].some((value) => String(value ?? "").toLowerCase().includes(term));
       const matchesSpecies = speciesFilter === "All" || animal.species === speciesFilter;
       const matchesClassification = classificationFilter === "All" || classification === classificationFilter;
       const matchesStatus = statusFilter === "All" || vaccinationCategory(animal) === statusFilter;
-      const matchesPurok = purokFilter === "All" || animal.purok === purokFilter;
+      const matchesPurok = purokFilter === "All" || normalizeName(animal.purok) === normalizeName(purokFilter);
       return matchesSearch && matchesSpecies && matchesClassification && matchesStatus && matchesPurok;
     });
+  }, [placed, mapSearch, speciesFilter, classificationFilter, statusFilter, purokFilter]);
 
-    const markers: L.Marker[] = [];
-    for (const { animal, lat, lng, approximate } of visible) {
+  const purokSummary = useMemo(() => {
+    return puroks.map((purok) => {
+      const normalizedPurok = normalizeName(purok.name);
+      const list = visiblePlaced
+        .map((placedAnimal) => placedAnimal.animal)
+        .filter((animal) => normalizeName(animal.purok) === normalizedPurok);
+      const never = list.filter((animal) => !animal.vaccinated).length;
+      const expired = list.filter((animal) => animal.vaccinated && animal.status === "Overdue").length;
+      const dueSoon = list.filter((animal) => animal.status === "Due soon").length;
+      const current = list.filter((animal) => animal.vaccinated && animal.status !== "Overdue" && animal.status !== "Due soon").length;
+      return { purok, never, expired, dueSoon, current, total: list.length };
+    }).sort((a, b) =>
+      (b.never + b.expired) - (a.never + a.expired)
+      || b.never - a.never
+      || a.purok.name.localeCompare(b.purok.name)
+    );
+  }, [puroks, visiblePlaced]);
+
+  useEffect(() => {
+    const summary = purokSummaryLayer.current;
+    if (!summary || !mapInstance.current) return;
+    summary.clearLayers();
+    if (mapView !== "Purok summary") return;
+
+    for (const item of purokSummary) {
+      const bad = item.never + item.expired;
+      const size = bad ? Math.max(22, Math.round(12 * Math.sqrt(bad))) : 18;
+      const cut = bad ? (item.never / bad) * 100 : 0;
+      const fill = bad
+        ? `conic-gradient(#d63e46 0 ${cut}%, #f08c2e ${cut}% 100%)`
+        : "#2e9660";
+      const icon = L.divIcon({
+        className: "purok-summary-marker",
+        html: `<div class="purok-summary-circle" style="width:${size}px;height:${size}px;background:${fill}" aria-label="${escapeHtml(item.purok.name)}: ${bad} unprotected animals"><span>${bad}</span></div>`,
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2],
+      });
+      L.marker([item.purok.latitude, item.purok.longitude], { icon })
+        .bindTooltip(
+          `<strong>${escapeHtml(item.purok.name)}</strong><br/>` +
+          `Never vaccinated: ${item.never}<br/>Expired: ${item.expired}<br/>Due soon: ${item.dueSoon}<br/>Current: ${item.current}`,
+          { direction: "top" }
+        )
+        .on("click", () => {
+          mapInstance.current?.setView([item.purok.latitude, item.purok.longitude], 16);
+        })
+        .addTo(summary);
+    }
+  }, [purokSummary, mapView]);
+
+  useEffect(() => {
+    const deck = deckInstance.current;
+    if (!deck || mapView !== "2.5D") return;
+
+    const neverData = purokSummary.filter((item) => item.never > 0);
+    const expiredData = purokSummary.filter((item) => item.expired > 0);
+    const coveredData = purokSummary.filter((item) => item.never + item.expired === 0);
+
+    deck.setProps({
+      layers: [
+        new ColumnLayer({
+          id: "never-vaccinated-columns",
+          data: neverData,
+          diskResolution: 20,
+          radius: 55,
+          radiusUnits: "meters",
+          elevationScale: 20,
+          extruded: true,
+          pickable: true,
+          getPosition: (item) => [item.purok.longitude, item.purok.latitude],
+          getElevation: (item) => item.never,
+          getFillColor: [214, 62, 70],
+        }),
+        new ColumnLayer({
+          id: "expired-vaccination-columns",
+          data: expiredData,
+          diskResolution: 20,
+          radius: 55,
+          radiusUnits: "meters",
+          elevationScale: 20,
+          extruded: true,
+          pickable: true,
+          getPosition: (item) => [item.purok.longitude, item.purok.latitude, item.never * 20],
+          getElevation: (item) => item.expired,
+          getFillColor: [240, 140, 46],
+        }),
+        new ScatterplotLayer({
+          id: "protected-puroks",
+          data: coveredData,
+          radiusUnits: "meters",
+          getRadius: 35,
+          getPosition: (item) => [item.purok.longitude, item.purok.latitude],
+          getFillColor: [46, 150, 96],
+          pickable: true,
+        }),
+      ],
+    });
+  }, [purokSummary, mapView]);
+
+  useEffect(() => {
+    const individualMarkers = individualMarkersLayer.current;
+    if (!mapInstance.current || !individualMarkers) return;
+
+    individualMarkers.clearLayers();
+    if (mapView !== "Animals") return;
+
+    for (const { animal, lat, lng, approximate } of visiblePlaced) {
       const category = vaccinationCategory(animal);
       const color = statusColor(category);
       const classification = animal.classification ?? "Pet";
@@ -314,7 +474,7 @@ export default function LeafletMap({
         (approximate ? "<br/><small>Approximate position (purok center)</small>" : "");
 
       const marker = L.marker([lat, lng], {
-        title: `${animal.name} — ${category}. Click to show details.`,
+        title: `${animal.name} - ${category}. Click to show details.`,
         icon: L.divIcon({
           className: "animal-marker",
           html: markerHtml(color, animal.species, approximate),
@@ -327,24 +487,9 @@ export default function LeafletMap({
         setSelectedId(animal.id);
         onAnimalSelectRef.current?.(animal.id);
       });
-      markers.push(marker);
-
-      if (showHeat) {
-        L.circle([lat, lng], {
-          radius: 90,
-          color: "transparent",
-          weight: 0,
-          fillColor: color,
-          fillOpacity: 0.12,
-        }).addTo(heat);
-      }
+      individualMarkers.addLayer(marker);
     }
-    if (showClusters) {
-      cluster.addLayers(markers);
-    } else {
-      markers.forEach((marker) => individualMarkers.addLayer(marker));
-    }
-  }, [placed, showHeat, showClusters, mapSearch, speciesFilter, classificationFilter, statusFilter, purokFilter]);
+  }, [visiblePlaced, mapView]);
 
   const selectedPlaced = selectedId === null ? null : (placed.find((p) => p.animal.id === selectedId) ?? null);
   const selectedAnimal = selectedPlaced?.animal ?? null;
@@ -355,47 +500,123 @@ export default function LeafletMap({
         <div className="leaflet-map-search">
           <input
             aria-label="Search map"
-            placeholder="Search animals on map..."
+            placeholder="Search animal or purok..."
             value={mapSearch}
             onChange={(e) => setMapSearch(e.target.value)}
           />
         </div>
-        {!pickMode && <select aria-label="Filter by species" value={speciesFilter} onChange={(event) => setSpeciesFilter(event.target.value)}>
-          <option value="All">All species</option>
-          <option value="Dog">Dogs</option>
-          <option value="Cat">Cats</option>
-        </select>}
-        {!pickMode && <select aria-label="Filter by pet or stray classification" value={classificationFilter} onChange={(event) => setClassificationFilter(event.target.value)}>
-          <option value="All">Pets and strays</option>
-          <option value="Pet">Pets</option>
-          <option value="Stray">Strays</option>
-        </select>}
-        {!pickMode && <select aria-label="Filter by vaccination status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-          <option value="All">All statuses</option>
-          <option value="Vaccinated">Vaccinated</option>
-          <option value="Expiring soon">Expiring soon</option>
-          <option value="Overdue">Overdue</option>
-          <option value="Unvaccinated">Unvaccinated</option>
-        </select>}
-        {!pickMode && <select aria-label="Filter by purok or service area" value={purokFilter} onChange={(event) => setPurokFilter(event.target.value)}>
-          <option value="All">All puroks</option>
-          {puroks.map((purok) => <option key={purok.id} value={purok.name}>{purok.name}</option>)}
-        </select>}
-        <div className="leaflet-map-toggles">
-          {!pickMode && <button type="button" aria-pressed={showHeat} className={`leaflet-toggle${showHeat ? " active" : ""}`} onClick={() => setShowHeat(!showHeat)}>Heatmap</button>}
-          {!pickMode && <button type="button" aria-pressed={showClusters} className={`leaflet-toggle${showClusters ? " active" : ""}`} onClick={() => setShowClusters(!showClusters)}>Clusters</button>}
-          {!pickMode && <button type="button" aria-pressed={showPuroks} className={`leaflet-toggle${showPuroks ? " active" : ""}`} onClick={() => setShowPuroks(!showPuroks)}>Purok zones</button>}
-        </div>
+        {!pickMode && (
+          <>
+            <button
+              type="button"
+              className="leaflet-filter-button"
+              aria-expanded={showFilters}
+              aria-controls="leaflet-map-filters"
+              onClick={() => setShowFilters((current) => !current)}
+            >
+              Filters
+            </button>
+            <div id="leaflet-map-filters" className={`leaflet-map-filters${showFilters ? " open" : ""}`}>
+              <select aria-label="Filter by species" value={speciesFilter} onChange={(event) => setSpeciesFilter(event.target.value)}>
+                <option value="All">All species</option>
+                <option value="Dog">Dogs</option>
+                <option value="Cat">Cats</option>
+              </select>
+              <select aria-label="Filter by pet or stray classification" value={classificationFilter} onChange={(event) => setClassificationFilter(event.target.value)}>
+                <option value="All">Pets and strays</option>
+                <option value="Pet">Pets</option>
+                <option value="Stray">Strays</option>
+              </select>
+              <select aria-label="Filter by vaccination status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+                <option value="All">All statuses</option>
+                <option value="Current">Current</option>
+                <option value="Due soon">Due soon</option>
+                <option value="Expired">Expired</option>
+                <option value="Never vaccinated">Never vaccinated</option>
+              </select>
+              <select aria-label="Filter by purok or service area" value={purokFilter} onChange={(event) => setPurokFilter(event.target.value)}>
+                <option value="All">All puroks</option>
+                {puroks.map((purok) => <option key={purok.id} value={purok.name}>{purok.name}</option>)}
+              </select>
+            </div>
+          </>
+        )}
+        {!pickMode && (
+          <div className="leaflet-map-views" aria-label="Map view">
+            {(["Purok summary", "Animals", "2.5D"] as const).map((view) => (
+              <button
+                type="button"
+                key={view}
+                aria-pressed={mapView === view}
+                className={`leaflet-toggle${mapView === view ? " active" : ""}`}
+                onClick={() => setMapView(view)}
+              >
+                {view}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {(unplacedCount > 0 || approximateCount > 0) && (
         <div className="leaflet-map-note" role="status" style={{ padding: "6px 10px", fontSize: "0.85rem" }}>
-          {approximateCount > 0 &&
-            `${approximateCount} ${approximateCount === 1 ? "animal is" : "animals are"} shown at the purok center (dashed pin). `}
           {unplacedCount > 0 &&
             `${unplacedCount} ${unplacedCount === 1 ? "animal is" : "animals are"} not on the map because no valid location or purok was found.`}
         </div>
       )}
-      <div ref={mapRef} className="leaflet-map-canvas" />
+      <div
+        ref={mapRef}
+        className={`leaflet-map-canvas${mapView === "2.5D" ? " leaflet-map-canvas-hidden" : ""}`}
+      />
+      <div
+        ref={deckMapRef}
+        className={`leaflet-map-canvas leaflet-map-2d${mapView === "2.5D" ? " leaflet-map-canvas-visible" : ""}`}
+      />
+      {!pickMode && (
+        <div className="leaflet-purok-panel">
+          <div className="leaflet-purok-panel-heading">
+            <div>
+              <strong>Purok priority</strong>
+              <span>Ranked by unprotected animals</span>
+            </div>
+            <div className="leaflet-map-legend" role="list" aria-label="Vaccination status legend">
+              <span role="listitem"><i style={{ background: "#2e9660" }} />Current</span>
+              <span role="listitem"><i style={{ background: "#8cc665" }} />Due soon</span>
+              <span role="listitem"><i style={{ background: "#f08c2e" }} />Expired</span>
+              <span role="listitem"><i style={{ background: "#d63e46" }} />Never vaccinated</span>
+              {approximateCount > 0 && <span role="listitem" className="leaflet-dashed-key">Dashed pin: approximate location</span>}
+            </div>
+          </div>
+          <ol className="leaflet-purok-list">
+            {purokSummary.map((item) => {
+              const unprotected = item.never + item.expired;
+              return (
+                <li key={item.purok.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (mapView === "2.5D") {
+                        mapLibreInstance.current?.flyTo({
+                          center: [item.purok.longitude, item.purok.latitude],
+                          zoom: 17,
+                          pitch: 45,
+                        });
+                      } else {
+                        mapInstance.current?.setView([item.purok.latitude, item.purok.longitude], 17);
+                      }
+                    }}
+                  >
+                    <span>
+                      <strong>{item.purok.name}</strong>
+                      <small>{item.never} never vaccinated, {item.expired} expired</small>
+                    </span>
+                    <b>{unprotected}</b>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      )}
       {selectedAnimal && (
         <div className="leaflet-popup" role="region" aria-label={`${selectedAnimal.name} animal details`} aria-live="polite">
           <button type="button" aria-label="Close animal details" className="leaflet-popup-close" onClick={() => setSelectedId(null)}>×</button>
