@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 
 type LocationSearchProps = {
@@ -42,10 +42,6 @@ export default function LocationSearch({
   const suggestions = useMemo(() => {
     return normalizedQuery ? matchingLocations.slice(0, 8).map((location) => ({ value: location, label: location })) : [];
   }, [matchingLocations, normalizedQuery]);
-
-  useEffect(() => {
-    setQuery(value === "All" ? "" : value);
-  }, [value]);
 
   function choose(option: { value: string; label: string }) {
     setQuery(option.value === "All" ? "" : option.label);

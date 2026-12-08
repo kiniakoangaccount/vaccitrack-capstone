@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import type { User as SupabaseUser } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase";
@@ -113,7 +114,7 @@ export default function ProfilePage() {
           <Link href="/" className="nav-item"><User size={17} /> My account</Link>
           <Link href="/settings" className="nav-item"><Bell size={17} /> Account settings</Link>
         </nav>
-        <div className="sidebar-footer"><div className="user-row"><span className={`avatar${profile.pictureUrl ? " avatar-photo" : ""}`}>{profile.pictureUrl ? <img src={profile.pictureUrl} alt="" /> : initials(profile.fullName)}</span><span><strong>{profile.fullName || "VacciTrack user"}</strong><small>{profile.username ? `@${profile.username}` : "No username set"}</small></span><EyeOff size={15} /></div></div>
+        <div className="sidebar-footer"><div className="user-row"><span className={`avatar${profile.pictureUrl ? " avatar-photo" : ""}`}>{profile.pictureUrl ? <Image src={profile.pictureUrl} alt="" width={40} height={40} /> : initials(profile.fullName)}</span><span><strong>{profile.fullName || "VacciTrack user"}</strong><small>{profile.username ? `@${profile.username}` : "No username set"}</small></span><EyeOff size={15} /></div></div>
       </aside>
       {showMobileNav && <div className="sidebar-backdrop" onClick={() => setShowMobileNav(false)} />}
 
@@ -138,7 +139,7 @@ export default function ProfilePage() {
                 <p className="heading-sub">Choose a clear JPEG, PNG, or WebP image up to 5 MB. Only you can access your photo.</p>
                 <div className="profile-picture-editor">
                   <span className={`avatar profile-picture-preview${profile.pictureUrl ? " avatar-photo" : ""}`}>
-                    {profile.pictureUrl ? <img src={profile.pictureUrl} alt="" /> : initials(profile.fullName)}
+                    {profile.pictureUrl ? <Image src={profile.pictureUrl} alt="" width={120} height={120} /> : initials(profile.fullName)}
                   </span>
                   <label className="account-input profile-picture-input">
                     {pictureBusy ? "Uploading…" : "Choose or replace photo"}

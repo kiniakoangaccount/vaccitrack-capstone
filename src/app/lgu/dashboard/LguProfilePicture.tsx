@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Camera, UserRound } from "lucide-react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { uploadLguProfilePicture } from "./profile-picture-actions";
 
@@ -38,7 +39,7 @@ export default function LguProfilePicture({
     <section className="admin-info-card admin-lgu-profile-card">
       <div className="admin-lgu-profile-preview">
         <span className={`admin-avatar admin-avatar-lg${pictureUrl ? " admin-avatar-photo" : ""}`}>
-          {pictureUrl ? <img src={pictureUrl} alt="" /> : <UserRound size={18} />}
+          {pictureUrl ? <Image src={pictureUrl} alt="" width={72} height={72} /> : <UserRound size={18} />}
         </span>
         <div>
           <h2>LGU profile picture</h2>

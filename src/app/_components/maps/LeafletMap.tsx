@@ -198,8 +198,8 @@ export default function LeafletMap({
   const purokSummaryLayer = useRef<L.LayerGroup | null>(null);
   const heatCanvas = useRef<HTMLCanvasElement | null>(null);
   const heatPoints = useRef<HeatPoint[]>([]);
-  const [showHeat, setShowHeat] = useState(true);
-  const [showClusters, setShowClusters] = useState(true);
+  const showHeat = false;
+  const showClusters = false;
   const [mapView, setMapView] = useState<"Purok summary" | "Animals" | "2.5D">("Purok summary");
   const [speciesFilter, setSpeciesFilter] = useState("All");
   const [classificationFilter, setClassificationFilter] = useState("All");

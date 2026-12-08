@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { getLguSession, lguLogout } from "../actions";
 import { createAdminClient } from "@/lib/supabase-admin";
 import UsersPanel from "./UsersPanel";
@@ -342,7 +343,7 @@ export default async function LguDashboardPage({
         <div className="admin-sidebar-footer">
           <div className="admin-user-row">
             <span className={`admin-avatar${lguPictureUrl ? " admin-avatar-photo" : ""}`}>
-              {lguPictureUrl ? <img src={lguPictureUrl} alt="" /> : session.username.slice(0, 2).toUpperCase()}
+              {lguPictureUrl ? <Image src={lguPictureUrl} alt="" width={40} height={40} /> : session.username.slice(0, 2).toUpperCase()}
             </span>
             <span>
               <strong>{session.username}</strong>
