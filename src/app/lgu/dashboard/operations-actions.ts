@@ -124,24 +124,30 @@ export async function getLguAnimalDetail(animalId: number): Promise<{
   if ("error" in access) return { error: access.error };
   if (!Number.isSafeInteger(animalId) || animalId < 1) return { error: "Invalid animal record." };
 
-  const { data: row, error: animalError } = await access.db.from("animals")
+  const animalRequest = access.db.from("animals")
     .select("id, name, species, classification, neutered, breed, age, sex, color, owner_name, contact_number, impound_area, vaccinated, vaccine_date, next_due_date, vaccine_type, latitude, longitude, notes, image_references, pound_status, puroks(name)")
     .eq("id", animalId)
-    .maybeSingle();
+    .maybeSingle()
+    .then((result) => result);
+  const historyRequest = access.db.from("vaccination_history")
+    .select("id, vaccine_date, next_due_date, vaccine_type, administered_by, notes, created_at")
+    .eq("animal_id", animalId)
+    .order("vaccine_date", { ascending: false })
+    .then((result) => result);
+  const signedImageRequest = animalRequest.then(({ data: row, error }) => {
+    if (error || !row || !row.image_references?.length) return null;
+    return access.db.storage.from("animal-images").createSignedUrls(row.image_references, 3600);
+  });
+  const [animalResult, historyResult, signedImageResult] = await Promise.all([
+    animalRequest,
+    historyRequest,
+    signedImageRequest,
+  ]);
+  const { data: row, error: animalError } = animalResult;
   if (animalError) return { error: animalError.message };
   if (!row) return { error: "Animal record not found." };
-
-  const [{ data: historyRows, error: historyError }, signedImageResult] = await Promise.all([
-    access.db.from("vaccination_history")
-      .select("id, vaccine_date, next_due_date, vaccine_type, administered_by, notes, created_at")
-      .eq("animal_id", animalId)
-      .order("vaccine_date", { ascending: false }),
-    row.image_references?.length
-      ? access.db.storage.from("animal-images").createSignedUrls(row.image_references, 3600)
-      : Promise.resolve({ data: [], error: null }),
-  ]);
-  if (historyError) return { error: historyError.message };
-  if (signedImageResult.error) return { error: `Could not load animal photos: ${signedImageResult.error.message}` };
+  if (historyResult.error) return { error: historyResult.error.message };
+  if (signedImageResult?.error) return { error: `Could not load animal photos: ${signedImageResult.error.message}` };
 
   const vaccineDate = row.vaccine_date ?? null;
   const nextDueDate = getVaccinationDueDate(vaccineDate, row.next_due_date ?? null);
@@ -171,8 +177,8 @@ export async function getLguAnimalDetail(animalId: number): Promise<{
     longitude: row.longitude ?? undefined,
     notes: row.notes ?? undefined,
     imageReferences: row.image_references ?? [],
-    imageUrls: (signedImageResult.data ?? []).flatMap((image) => image.signedUrl ? [image.signedUrl] : []),
+    imageUrls: (signedImageResult?.data ?? []).flatMap((image) => image.signedUrl ? [image.signedUrl] : []),
     poundStatus: row.pound_status ?? null,
   };
-  return { animal, history: (historyRows ?? []) as VaccinationHistoryRow[] };
+  return { animal, history: (historyResult.data ?? []) as VaccinationHistoryRow[] };
 }

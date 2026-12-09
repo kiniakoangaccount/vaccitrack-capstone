@@ -59,7 +59,7 @@ import { capitalizeFirstLetter } from "@/lib/animal-names";
 import { VACCINE_DATA } from "@/lib/vaccine-data";
 import { addMonthsToDateIso, todayLocalIso } from "@/lib/dates";
 import dynamic from "next/dynamic";
-import type { LeafletMapHandle } from "@/app/_components/maps/LeafletMap";
+import type { LeafletMapHandle, MapAnimal } from "@/app/_components/maps/LeafletMap";
 import type { VaccinationHistoryRow } from "@/app/_components/animals/AnimalDetailPanel";
 import ConfirmDialog from "@/app/_components/shared/ConfirmDialog";
 import SkeletonBlock from "@/app/_components/shared/Skeleton";
@@ -232,6 +232,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
   const [locationSuggestions, setLocationSuggestions] = useState<LocationSuggestion[]>([]);
   const [isSearchingLocation, setIsSearchingLocation] = useState(false);
   const skipNextLocationSearchRef = useRef(false);
+  const animalDetailRequestId = useRef(0);
   const [feedbackMessage, setFeedbackMessage] = useState("");
   const [feedbackCategory, setFeedbackCategory] = useState("Suggestion");
   const [feedbackSent, setFeedbackSent] = useState(false);
@@ -762,6 +763,25 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
     };
   }, [animalRecords, riskPurokNames]);
 
+  const mapAnimals = useMemo<MapAnimal[]>(() => animalRecords.map((animal) => ({
+    id: animal.id,
+    name: animal.name,
+    species: animal.species,
+    classification: animal.classification ?? "Pet",
+    owner: animal.owner,
+    purok: animal.purok,
+    vaccinated: animal.vaccinated,
+    status: animal.status,
+    vaccineDate: animal.vaccineDate,
+    nextDueDate: animal.nextDueDate,
+    vaccineType: animal.vaccineType,
+    breed: animal.breed,
+    age: animal.age,
+    contact: animal.contact,
+    latitude: animal.latitude,
+    longitude: animal.longitude,
+  })), [animalRecords]);
+
   const filteredAnimals = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     if (!normalized) return animalRecords;
@@ -1049,30 +1069,36 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
   }
 
   async function openAnimalDetail(animal: Animal) {
+    const requestId = ++animalDetailRequestId.current;
     setSelectedAnimal(animal);
     setVaccinationHistory([]);
     const supabase = createClient();
     if (!supabase) return;
-    if (animal.imageReferences?.length) {
-      const { data, error } = await supabase.storage.from("animal-images").createSignedUrls(animal.imageReferences, 3600);
-      if (error) {
-        console.error("Could not load submitted pet photos:", error.message);
-        setSelectedAnimal((current) => current?.id === animal.id ? { ...current, imageLoadError: "Submitted pet photos could not be loaded." } : current);
-      } else {
-        const imageUrls = (data ?? []).flatMap((image: { signedUrl?: string | null }) => image.signedUrl ? [image.signedUrl] : []);
-        setSelectedAnimal((current) => current?.id === animal.id ? {
-          ...current,
-          imageUrls,
-          imageLoadError: imageUrls.length < animal.imageReferences!.length ? "Some submitted pet photos could not be loaded." : undefined,
-        } : current);
-      }
-    }
-    const { data } = await supabase
+    const imageRequest = animal.imageReferences?.length
+      ? supabase.storage.from("animal-images").createSignedUrls(animal.imageReferences, 3600)
+      : null;
+    const historyRequest = supabase
       .from("vaccination_history")
       .select("id, vaccine_date, next_due_date, vaccine_type, administered_by, notes, created_at")
       .eq("animal_id", Number(animal.id))
       .order("vaccine_date", { ascending: false });
-    const records = (data as VaccinationHistoryRow[]) ?? [];
+    const [historyResult, imageResult] = await Promise.all([
+      historyRequest,
+      imageRequest ?? Promise.resolve(null),
+    ]);
+    if (requestId !== animalDetailRequestId.current) return;
+    if (imageResult?.error) {
+      console.error("Could not load submitted pet photos:", imageResult.error.message);
+      setSelectedAnimal((current) => current?.id === animal.id ? { ...current, imageLoadError: "Submitted pet photos could not be loaded." } : current);
+    } else if (imageResult) {
+      const imageUrls = (imageResult.data ?? []).flatMap((image: { signedUrl?: string | null }) => image.signedUrl ? [image.signedUrl] : []);
+      setSelectedAnimal((current) => current?.id === animal.id ? {
+        ...current,
+        imageUrls,
+        imageLoadError: imageUrls.length < animal.imageReferences!.length ? "Some submitted pet photos could not be loaded." : undefined,
+      } : current);
+    }
+    const records = (historyResult.data as VaccinationHistoryRow[]) ?? [];
     const legacyRecord = animal.vaccineDate && !records.some((record) => record.vaccine_date.slice(0, 10) === animal.vaccineDate?.slice(0, 10))
       ? [{
           id: -Math.abs(Number(animal.id)),
@@ -1086,6 +1112,11 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
       : [];
     const combinedHistory = [...records, ...legacyRecord].sort((a, b) => b.vaccine_date.localeCompare(a.vaccine_date));
     setVaccinationHistory(combinedHistory);
+  }
+
+  function closeAnimalDetail() {
+    animalDetailRequestId.current += 1;
+    setSelectedAnimal(null);
   }
 
   // Predictive place search for the location picker: debounce keystrokes and
@@ -1753,7 +1784,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
             </div> : <RoleBlocked role={userRole} message="Risk analysis is only available for staff accounts." />)}
             {activeTab === "Map" && (isStaff ? <div className="module-content">
               <div className="module-intro"><div><p className="eyebrow">GEOSPATIAL COVERAGE</p><h2>Barangay coverage map</h2><p>Use purok-level records to plan field visits and vaccination drives.</p></div><span className="module-chip"><MapPin size={14} /> {purokOptions.length} puroks monitored</span></div>
-              <LeafletMap animals={animalRecords.map((animal) => ({ id: animal.id, name: animal.name, species: animal.species, classification: animal.classification ?? "Pet", owner: animal.owner, purok: animal.purok, vaccinated: animal.vaccinated, status: animal.status, vaccineDate: animal.vaccineDate, nextDueDate: animal.nextDueDate, vaccineType: animal.vaccineType, breed: animal.breed, age: animal.age, contact: animal.contact, latitude: animal.latitude, longitude: animal.longitude }))} puroks={purokOptions} onAnimalSelect={(animalId) => { const animal = animalRecords.find((record) => String(record.id) === String(animalId)); if (animal) void openAnimalDetail(animal); }} />
+              <LeafletMap animals={mapAnimals} puroks={purokOptions} onAnimalSelect={(animalId) => { const animal = animalRecords.find((record) => String(record.id) === String(animalId)); if (animal) void openAnimalDetail(animal); }} />
               <div className="map-legend" role="list" aria-label="Vaccination status legend"><span role="listitem"><i className="map-status-dot vaccinated" /> Vaccinated</span><span role="listitem"><i className="map-status-dot expiring" /> Expiring soon</span><span role="listitem"><i className="map-status-dot overdue" /> Expired</span><span role="listitem"><i className="map-status-dot unvaccinated" /> Unvaccinated</span></div>
             </div> : <RoleBlocked role={userRole} message="Coverage map is only available for staff accounts." />)}
             {activeTab === "Pound" && (isStaff ? <div className="module-content"><div className="module-intro"><div><p className="eyebrow">STRAY &amp; POUND</p><h2>Stray dog directory</h2><p>Track impounded and stray animals through intake, observation, and outcome.</p></div><span className="module-chip"><HomeIcon size={14} /> {strayAnimals.length} strays</span></div><div className="pound-filters"><PurokSuggestionSearch ariaLabel="Search strays" placeholder="Search name, purok, or impound area..." value={poundQuery} options={riskPurokNames} onChange={setPoundQuery} /><select value={poundStatusFilter} onChange={(event) => setPoundStatusFilter(event.target.value as PoundStatus | "All")}><option value="All">All statuses</option>{POUND_STATUSES.map((status) => <option key={status} value={status}>{status}</option>)}</select></div>{poundError && <p className="form-error">{poundError}</p>}{strayAnimals.length === 0 ? <div className="empty-state">No stray animals match the current filters.</div> : <div className="table-wrap module-table"><table><thead><tr><th>Animal</th><th>Pet owner / contact</th><th>Pin area</th><th>Impound area</th><th>Last vaccinated</th><th>Next due</th><th>Status</th><th>Pound status</th></tr></thead><tbody>{strayAnimals.map((animal) => <tr key={`pound-${animal.id}`}><td><strong>{animal.name}</strong><small>{animal.species}</small></td><td>{animal.owner}<small>{animal.contact || "No contact"}</small></td><td>{animal.purok}</td><td>{animal.impoundArea || "—"}</td><td>{formatVaccineDate(animal.vaccineDate)}</td><td>{animal.nextDue}</td><td><span className={`status ${statusStyles[animal.status]}`}><i />{animal.status}</span></td><td><select className="pound-status-select" value={animal.poundStatus ?? "Under Observation"} onChange={(event) => changePoundStatus(animal.id, event.target.value as PoundStatus)}>{POUND_STATUSES.map((status) => <option key={status} value={status}>{status}</option>)}</select></td></tr>)}</tbody></table></div>}</div> : <RoleBlocked role={userRole} message="Stray and pound records are only available for staff accounts." />)}
@@ -1970,7 +2001,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
           </section>
         </div>
       )}
-      {selectedAnimal && <AnimalDetailPanel animal={selectedAnimal} history={vaccinationHistory} vaccines={vaccineOptions.filter((vaccine) => vaccine.species === "Both" || vaccine.species === selectedAnimal.species).map((vaccine) => vaccine.name)} canManage={isStaff} onClose={() => setSelectedAnimal(null)} onRecordAdded={() => openAnimalDetail(selectedAnimal)} onDeleted={(warning) => { setAnimalRecords((current) => current.filter((a) => a.id !== selectedAnimal.id)); setSelectedAnimal(null); if (warning) setLoadError(warning); }} onUpdated={(fields) => { const patch = { name: fields.name, breed: fields.breed || undefined, age: fields.age ? Number(fields.age) : undefined, sex: fields.sex || undefined, color: fields.color || undefined, owner: fields.ownerName, contact: fields.contactNumber, impoundArea: fields.impoundArea, notes: fields.notes || undefined }; setAnimalRecords((current) => current.map((a) => (a.id === selectedAnimal.id ? { ...a, ...patch } : a))); setSelectedAnimal((current) => (current ? { ...current, ...patch } : current)); }} />}
+      {selectedAnimal && <AnimalDetailPanel animal={selectedAnimal} history={vaccinationHistory} vaccines={vaccineOptions.filter((vaccine) => vaccine.species === "Both" || vaccine.species === selectedAnimal.species).map((vaccine) => vaccine.name)} canManage={isStaff} onClose={closeAnimalDetail} onRecordAdded={() => openAnimalDetail(selectedAnimal)} onDeleted={(warning) => { setAnimalRecords((current) => current.filter((a) => a.id !== selectedAnimal.id)); closeAnimalDetail(); if (warning) setLoadError(warning); }} onUpdated={(fields) => { const patch = { name: fields.name, breed: fields.breed || undefined, age: fields.age ? Number(fields.age) : undefined, sex: fields.sex || undefined, color: fields.color || undefined, owner: fields.ownerName, contact: fields.contactNumber, impoundArea: fields.impoundArea, notes: fields.notes || undefined }; setAnimalRecords((current) => current.map((a) => (a.id === selectedAnimal.id ? { ...a, ...patch } : a))); setSelectedAnimal((current) => (current ? { ...current, ...patch } : current)); }} />}
       <ConfirmDialog
         open={confirmDialog !== null}
         title={confirmDialog?.title ?? ""}

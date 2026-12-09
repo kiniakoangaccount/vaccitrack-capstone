@@ -15,8 +15,7 @@ import SmsTestForm from "./SmsTestForm";
 import {
   ShieldCheck, Users, PawPrint, Activity, Bell,
   LogOut, MessageSquare, Clock, XCircle, ClipboardList, CalendarDays, FileText,
-  UserPlus, MapPin, Menu, CalendarClock, Syringe, Home, UsersRound,
-  ChevronDown,
+  UserPlus, MapPin, Menu, CalendarClock, Syringe, Home, UsersRound, CircleUserRound, X,
 } from "lucide-react";
 import { SmsComposer } from "@/app/_components/workspace/SmsComposer";
 import AdminMapPanel from "./AdminMapPanel";
@@ -360,31 +359,31 @@ export default async function LguDashboardPage({
   const navItems = navGroups.flatMap((group) => group.items);
 
   return (
-    <main className="admin-shell">
+    <main className="app-shell admin-shell">
       <input type="checkbox" id="admin-nav-toggle" className="admin-nav-toggle-checkbox" />
-      {/* ── Sidebar ── */}
-      <aside className="admin-sidebar">
-        <div className="admin-sidebar-brand">
-          <span className="brand-mark brand-mark-admin"><PawPrint size={17} /></span>
+      <aside className="sidebar admin-sidebar">
+        <div className="brand admin-sidebar-brand">
+          <span className="brand-mark brand-mark-admin"><PawPrint size={20} /></span>
           <span>VacciTrack</span>
         </div>
         <div className="workspace"><span className="workspace-dot" /> Barangay Estefania</div>
         <div className={`data-mode ${supaCfg ? "live" : "offline"}`}><span /> {supaCfg ? "Connected to Supabase" : "Not connected"}</div>
-        <nav className="admin-sidebar-nav" aria-label="LGU workspace navigation">
+        <label htmlFor="admin-nav-toggle" className="sidebar-close" aria-label="Close navigation"><X size={18} /></label>
+        <nav className="side-nav admin-sidebar-nav" aria-label="LGU workspace navigation">
           {navGroups.map((group) => (
             <section className="admin-nav-group" key={group.label}>
-              <p className="admin-sidebar-label">{group.label}</p>
+              <p className="nav-label admin-sidebar-label">{group.label}</p>
               {group.items.map((item) => (
                 <a
                   key={item.key}
                   href={`/lgu/dashboard?tab=${item.key}`}
                   aria-current={tab === item.key ? "page" : undefined}
-                  className={`admin-nav-item admin-nav-link${tab === item.key ? " admin-nav-item-active" : ""}`}
+                  className={`nav-item admin-nav-item admin-nav-link${tab === item.key ? " selected admin-nav-item-active" : ""}`}
                 >
                   {item.icon}
                   <span>{item.label}</span>
                   {item.badge !== undefined && (
-                    <span className={`admin-nav-badge${item.key === "pending" ? " admin-nav-badge-warn" : ""}`}>
+                    <span className={`nav-count admin-nav-badge${item.key === "pending" ? " admin-nav-badge-warn" : ""}`}>
                       {item.badge}
                     </span>
                   )}
@@ -393,32 +392,20 @@ export default async function LguDashboardPage({
             </section>
           ))}
         </nav>
-        <div className="admin-sidebar-footer">
-          <div className="admin-user-row">
-            <span className={`admin-avatar${lguPictureUrl ? " admin-avatar-photo" : ""}`}>
-              {lguPictureUrl ? <Image src={lguPictureUrl} alt="" width={40} height={40} /> : session.username.slice(0, 2).toUpperCase()}
-            </span>
-            <span>
-              <strong>{session.username}</strong>
-              <small>LGU official</small>
-            </span>
-          </div>
-        </div>
       </aside>
       <label htmlFor="admin-nav-toggle" className="admin-sidebar-backdrop" aria-hidden="true" />
 
-      {/* ── Content ── */}
-      <section className="admin-content">
-        <header className="admin-topbar">
-          <label htmlFor="admin-nav-toggle" className="admin-mobile-nav-toggle" aria-label="Open navigation"><Menu size={20} /></label>
-          <div className="admin-crumb">
+      <section className="content-area admin-content">
+        <header className="topbar admin-topbar">
+          <label htmlFor="admin-nav-toggle" className="admin-mobile-nav-toggle mobile-nav-toggle" aria-label="Open navigation"><Menu size={20} /></label>
+          <div className="crumb admin-crumb">
             Operations <span>/</span> {navItems.find((n) => n.key === tab)?.label}
           </div>
-          <div className="admin-topbar-actions">
+          <div className="top-actions admin-topbar-actions">
             <details className="admin-alert-menu">
-              <summary aria-label="Review alerts">
+              <summary className="icon-button" aria-label="Review alerts">
                 <Bell size={18} />
-                {(stats.pending + stats.feedback) > 0 && <span className="admin-alert-count">{stats.pending + stats.feedback}</span>}
+                {(stats.pending + stats.feedback) > 0 && <span className="notification-dot" />}
               </summary>
               <div className="admin-popover">
                 <strong>Items to review</strong>
@@ -428,14 +415,14 @@ export default async function LguDashboardPage({
               </div>
             </details>
             <details className="admin-profile-menu">
-              <summary>
+              <summary className="profile-button" aria-label={`Account menu for ${session.username}`}>
                 <span className={`admin-avatar${lguPictureUrl ? " admin-avatar-photo" : ""}`}>
-                  {lguPictureUrl ? <Image src={lguPictureUrl} alt="" width={32} height={32} /> : session.username.slice(0, 2).toUpperCase()}
+                  {lguPictureUrl ? <Image src={lguPictureUrl} alt="" width={24} height={24} /> : <CircleUserRound size={20} />}
                 </span>
-                <span className="admin-profile-label"><strong>{session.username}</strong><small>LGU official</small></span>
-                <ChevronDown size={15} />
+                <span>{session.username.slice(0, 2).toUpperCase()}</span>
               </summary>
               <div className="admin-popover">
+                <strong>{session.username} · LGU official</strong>
                 <a href="/lgu/dashboard?tab=overview">Account overview</a>
                 <a href="/lgu/dashboard?tab=puroks">Purok settings</a>
                 <a href="/lgu/dashboard?tab=vaccines">Vaccine settings</a>
@@ -447,7 +434,7 @@ export default async function LguDashboardPage({
           </div>
         </header>
 
-        <div className="admin-page-content">
+        <div className="page-content admin-page-content">
 
           {/* ── OVERVIEW ── */}
           {tab === "overview" && (

@@ -18,7 +18,8 @@ type Props = {
 export default function AnimalFilterBuilder({ filters, onChange, breeds, owners, locations }: Props) {
   const [isOpen, setIsOpen] = useState(false);
   const [activeKey, setActiveKey] = useState<FilterKey | null>(null);
-  const [search, setSearch] = useState("");
+  const [categorySearch, setCategorySearch] = useState("");
+  const [optionSearch, setOptionSearch] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
 
   const categories: { key: FilterKey; label: string; options: FilterOption[] }[] = [
@@ -36,8 +37,8 @@ export default function AnimalFilterBuilder({ filters, onChange, breeds, owners,
   });
 
   const activeCategory = categories.find((category) => category.key === activeKey) ?? null;
-  const visibleCategories = categories.filter((category) => category.label.toLowerCase().includes(search.trim().toLowerCase()));
-  const visibleOptions = activeCategory?.options.filter((option) => option.label.toLowerCase().includes(search.trim().toLowerCase())) ?? [];
+  const visibleCategories = categories.filter((category) => category.label.toLowerCase().includes(categorySearch.trim().toLowerCase()));
+  const visibleOptions = activeCategory?.options.filter((option) => option.label.toLowerCase().includes(optionSearch.trim().toLowerCase())) ?? [];
 
   useEffect(() => {
     if (!isOpen) return;
@@ -45,14 +46,16 @@ export default function AnimalFilterBuilder({ filters, onChange, breeds, owners,
       if (event.target instanceof Node && !rootRef.current?.contains(event.target)) {
         setIsOpen(false);
         setActiveKey(null);
-        setSearch("");
+        setCategorySearch("");
+        setOptionSearch("");
       }
     };
     const closeEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setIsOpen(false);
         setActiveKey(null);
-        setSearch("");
+        setCategorySearch("");
+        setOptionSearch("");
       }
     };
     document.addEventListener("pointerdown", closeOutside);
@@ -66,7 +69,8 @@ export default function AnimalFilterBuilder({ filters, onChange, breeds, owners,
   function clearMenu() {
     setIsOpen(false);
     setActiveKey(null);
-    setSearch("");
+    setCategorySearch("");
+    setOptionSearch("");
   }
 
   function chooseFilter(key: FilterKey, value: string) {
@@ -75,9 +79,17 @@ export default function AnimalFilterBuilder({ filters, onChange, breeds, owners,
   }
 
   return (
-    <div className="animal-filter-builder" ref={rootRef}>
+    <div className="animal-filter-builder" ref={rootRef} onMouseLeave={() => { if (isOpen) clearMenu(); }}>
       <div className="animal-filter-toolbar">
-        <button type="button" className={`animal-filter-add ${isOpen ? "is-open" : ""}`} aria-expanded={isOpen} onClick={() => { setIsOpen((open) => !open); setActiveKey(null); setSearch(""); }}>
+        <button type="button" className={`animal-filter-add ${isOpen ? "is-open" : ""}`} aria-expanded={isOpen} onClick={() => {
+          if (isOpen) clearMenu();
+          else {
+            setIsOpen(true);
+            setActiveKey(null);
+            setCategorySearch("");
+            setOptionSearch("");
+          }
+        }}>
           <ListFilter size={15} /> Add Filter
         </button>
         {activeFilters.map((filter) => <span className="animal-filter-chip" key={filter.key}>
@@ -88,16 +100,31 @@ export default function AnimalFilterBuilder({ filters, onChange, breeds, owners,
       </div>
 
       {isOpen && <div className="animal-filter-menu" role="dialog" aria-label="Add animal filter">
-        <label className="animal-filter-search"><Search size={15} /><input autoFocus autoCapitalize="none" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={activeCategory ? `Filter ${activeCategory.label.toLowerCase()}...` : "Filter by..."} />{search && <button type="button" aria-label="Clear search" onClick={() => setSearch("")}><X size={14} /></button>}</label>
-        {activeCategory ? <>
-          <button type="button" className="animal-filter-back" onClick={() => { setActiveKey(null); setSearch(""); }}><ChevronLeft size={15} /> All filters <span>{activeCategory.label}</span></button>
+        <div className="animal-filter-primary">
+          <label className="animal-filter-search"><Search size={15} /><input autoFocus autoCapitalize="none" value={categorySearch} onChange={(event) => setCategorySearch(event.target.value)} placeholder="Filter by..." />{categorySearch && <button type="button" aria-label="Clear search" onClick={() => setCategorySearch("")}><X size={14} /></button>}</label>
+          <div className="animal-filter-options" role="list" aria-label="Filter fields">
+            {visibleCategories.map((category) => <button
+              type="button"
+              className={activeKey === category.key ? "is-active" : ""}
+              aria-haspopup="true"
+              aria-expanded={activeKey === category.key}
+              key={category.key}
+              onMouseEnter={() => { setActiveKey(category.key); setOptionSearch(""); }}
+              onFocus={() => { setActiveKey(category.key); setOptionSearch(""); }}
+              onClick={() => { setActiveKey(category.key); setOptionSearch(""); }}
+            >
+              <span>{category.label}{filters[category.key] !== "All" && <small> · {category.options.find((option) => option.value === filters[category.key])?.label}</small>}</span><ChevronRight size={16} />
+            </button>)}
+            {visibleCategories.length === 0 && <p className="animal-filter-no-results">No matching filters.</p>}
+          </div>
+        </div>
+        {activeCategory && <div className="animal-filter-submenu" role="group" aria-label={`${activeCategory.label} filter options`}>
+          <button type="button" className="animal-filter-back" onClick={() => { setActiveKey(null); setOptionSearch(""); }}><ChevronLeft size={15} /> All filters <span>{activeCategory.label}</span></button>
+          <label className="animal-filter-search"><Search size={15} /><input autoCapitalize="none" value={optionSearch} onChange={(event) => setOptionSearch(event.target.value)} placeholder={`Filter ${activeCategory.label.toLowerCase()}...`} />{optionSearch && <button type="button" aria-label="Clear search" onClick={() => setOptionSearch("")}><X size={14} /></button>}</label>
           <div className="animal-filter-options" role="listbox" aria-label={`${activeCategory.label} choices`}>
             {visibleOptions.map((option) => <button type="button" role="option" aria-selected={filters[activeCategory.key] === option.value} key={option.value} onClick={() => chooseFilter(activeCategory.key, option.value)}><span>{option.label}</span>{filters[activeCategory.key] === option.value && <Check size={15} />}</button>)}
             {visibleOptions.length === 0 && <p className="animal-filter-no-results">No matching options.</p>}
           </div>
-        </> : <div className="animal-filter-options" role="listbox" aria-label="Filter fields">
-          {visibleCategories.map((category) => <button type="button" role="option" aria-selected={filters[category.key] !== "All"} key={category.key} onClick={() => { setActiveKey(category.key); setSearch(""); }}><span>{category.label}{filters[category.key] !== "All" && <small> · {category.options.find((option) => option.value === filters[category.key])?.label}</small>}</span><ChevronRight size={16} /></button>)}
-          {visibleCategories.length === 0 && <p className="animal-filter-no-results">No matching filters.</p>}
         </div>}
       </div>}
     </div>

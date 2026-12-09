@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Activity, Download, FileText, PawPrint, Plus, Search, ShieldCheck, Syringe, Users, X } from "lucide-react";
 import AnimalDetailPanel, { type VaccinationHistoryRow } from "@/app/_components/animals/AnimalDetailPanel";
@@ -72,10 +72,12 @@ export default function OperationsPanel({
   const [selected, setSelected] = useState<AnimalDetailState | null>(null);
   const [loadingAnimal, setLoadingAnimal] = useState(false);
   const [error, setError] = useState("");
+  const [detailLoadError, setDetailLoadError] = useState("");
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [createForm, setCreateForm] = useState<LguAnimalInput>({ ...INITIAL_FORM, purok: puroks[0]?.name ?? "", vaccineType: vaccines[0]?.name ?? "" });
   const [saving, setSaving] = useState(false);
   const [range, setRange] = useState({ from: "2026-01-01", to: "2026-12-31" });
+  const detailRequestId = useRef(0);
 
   const filteredAnimals = useMemo(() => {
     const text = query.trim().toLocaleLowerCase();
@@ -97,29 +99,46 @@ export default function OperationsPanel({
   const riskRows = useMemo(() => buildPurokRiskRows(animals, puroks.map((purok) => purok.name)), [animals, puroks]);
 
   async function openAnimal(animal: Animal) {
+    const requestId = ++detailRequestId.current;
     setError("");
+    setDetailLoadError("");
+    setSelected({ animal, history: [] });
     setLoadingAnimal(true);
     try {
       const result = await getLguAnimalDetail(Number(animal.id));
+      if (requestId !== detailRequestId.current) return;
       if (result.error || !result.animal || !result.history) {
-        setError(result.error ?? "Could not load animal details.");
+        setDetailLoadError(result.error ?? "Could not load animal details.");
         return;
       }
-      setSelected({ animal: result.animal, history: result.history });
+      const loadedAnimal = result.animal;
+      setSelected({ animal: loadedAnimal, history: result.history });
+      setAnimals((current) => current.map((item) => item.id === loadedAnimal.id ? loadedAnimal : item));
     } catch (detailError) {
-      setError(detailError instanceof Error ? detailError.message : "Could not load animal details.");
+      if (requestId !== detailRequestId.current) return;
+      setDetailLoadError(detailError instanceof Error ? detailError.message : "Could not load animal details.");
     } finally {
-      setLoadingAnimal(false);
+      if (requestId === detailRequestId.current) setLoadingAnimal(false);
     }
+  }
+
+  function closeAnimal() {
+    detailRequestId.current += 1;
+    setLoadingAnimal(false);
+    setDetailLoadError("");
+    setSelected(null);
   }
 
   async function refreshSelectedAnimal() {
     if (!selected) return;
+    const requestId = detailRequestId.current;
     const result = await getLguAnimalDetail(Number(selected.animal.id));
+    if (requestId !== detailRequestId.current) return;
     if (result.error || !result.animal || !result.history) {
-      setError(result.error ?? "Could not refresh animal details.");
+      setDetailLoadError(result.error ?? "Could not refresh animal details.");
       return;
     }
+    setDetailLoadError("");
     setSelected({ animal: result.animal, history: result.history });
     setAnimals((current) => current.map((animal) => animal.id === result.animal?.id ? result.animal : animal));
   }
@@ -205,7 +224,7 @@ export default function OperationsPanel({
           </div>
           <AnimalFilterBuilder filters={filters} onChange={setFilters} breeds={animalFilterOptions.breeds} owners={animalFilterOptions.owners} locations={animalFilterOptions.locations} />
           <p className="registry-filter-count" role="status" aria-live="polite">Showing {filteredAnimals.length} of {animals.length} animals matching the search and selected filters.</p>
-          {loadingAnimal && <p className="admin-muted" role="status">Loading animal details...</p>}
+          {loadingAnimal && <p className="admin-muted" role="status">Loading vaccination history and photos...</p>}
           <div className="admin-table-wrap"><table className="admin-table">
             <thead><tr><th>Owner / contact</th><th>Animal</th><th>Location</th><th>Vaccination</th><th>Next due</th><th>Status</th><th>Record</th></tr></thead>
             {filteredOwnerGroups.length === 0
@@ -215,8 +234,9 @@ export default function OperationsPanel({
                   {group.animals.map((animal, index) => (
                     <tr key={animal.id} className="admin-table-row">
                       {index === 0 && <td rowSpan={group.animals.length}><strong>{group.owner}</strong><small>{group.contactNumbers.join(", ") || "No contact"} · {group.animals.length} {group.animals.length === 1 ? "animal" : "animals"}</small></td>}
-                      <td><strong>{animal.name}</strong><small>{animal.species} · {animal.classification ?? "Pet"}</small></td>
-                      <td>{animal.purok}</td><td>{formatVaccineDate(animal.vaccineDate)}</td><td>{animal.nextDue}</td><td>{animal.status}</td>
+                      <td><button className="admin-link" type="button" onClick={() => void openAnimal(animal)}>{animal.name}</button><small>{animal.species} · {animal.classification ?? "Pet"}</small></td>
+                      <td>{animal.purok}</td><td>{formatVaccineDate(animal.vaccineDate)}</td><td>{animal.nextDue}</td>
+                      <td><span className={`status ${animal.status === "Vaccinated" ? "status-good" : animal.status === "Expired" ? "status-overdue" : animal.status === "Due soon" ? "status-warn" : "status-neutral"}`}><i />{animal.status}</span></td>
                       <td><button className="admin-link" type="button" onClick={() => void openAnimal(animal)}>Open record</button></td>
                     </tr>
                   ))}
@@ -305,15 +325,18 @@ export default function OperationsPanel({
       )}
 
       {selected && <AnimalDetailPanel
+        key={String(selected.animal.id)}
         animal={selected.animal}
         history={selected.history}
         vaccines={vaccines.filter((vaccine) => vaccine.species === "Both" || vaccine.species === selected.animal.species).map((vaccine) => vaccine.name)}
         canManage
-        onClose={() => setSelected(null)}
+        isLoadingHistory={loadingAnimal}
+        detailLoadError={detailLoadError}
+        onClose={closeAnimal}
         onRecordAdded={() => void refreshSelectedAnimal()}
         onDeleted={(warning) => {
           setAnimals((current) => current.filter((animal) => animal.id !== selected.animal.id));
-          setSelected(null);
+          closeAnimal();
           if (warning) setError(warning);
         }}
         onUpdated={(fields) => {

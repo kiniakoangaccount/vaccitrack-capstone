@@ -64,6 +64,8 @@ interface AnimalDetailPanelProps {
   history: VaccinationHistoryRow[];
   vaccines: string[];
   canManage: boolean;
+  isLoadingHistory?: boolean;
+  detailLoadError?: string;
   onClose: () => void;
   onRecordAdded: () => void;
   onDeleted: (warning?: string) => void;
@@ -75,6 +77,8 @@ export default function AnimalDetailPanel({
   history,
   vaccines,
   canManage,
+  isLoadingHistory = false,
+  detailLoadError,
   onClose,
   onRecordAdded,
   onDeleted,
@@ -223,6 +227,7 @@ export default function AnimalDetailPanel({
                 <dd>{animal.nextDue}</dd>
               </div>
             </dl>
+            {detailLoadError && <p className="form-error" role="alert">{detailLoadError}</p>}
             <section className="animal-identification-photos">
               <h3>Pet photos for identification</h3>
               <p>These photos help owners and Staff recognize this pet.</p>
@@ -348,7 +353,11 @@ export default function AnimalDetailPanel({
             {saved && <p className="module-muted"><CheckCircle2 size={15} /> Vaccination recorded successfully.</p>}
 
             <p className="animal-immunization-intro">Recorded immunization types and shots for this {animal.species.toLowerCase()}. Add each vaccine dose as a separate history entry.</p>
-            {history.length === 0 ? (
+            {isLoadingHistory ? (
+              <p className="animal-detail-empty" role="status">Loading vaccination history...</p>
+            ) : detailLoadError ? (
+              <p className="animal-detail-empty">Vaccination history could not be loaded.</p>
+            ) : history.length === 0 ? (
               <p className="animal-detail-empty">No vaccination records yet.</p>
             ) : (
               <div className="vaccination-timeline">
