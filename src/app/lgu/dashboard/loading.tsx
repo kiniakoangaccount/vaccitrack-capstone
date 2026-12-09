@@ -8,7 +8,9 @@ export default function Loading() {
           <SkeletonBlock className="admin-loading-mark" />
           <span>VacciTrack</span>
         </div>
-        <p className="admin-sidebar-label">LGU account</p>
+        <div className="workspace"><span className="workspace-dot" /> Barangay Estefania</div>
+        <div className="data-mode"><span /> Checking connection</div>
+        <p className="admin-sidebar-label">Workspace</p>
         <nav className="admin-sidebar-nav">
           {Array.from({ length: 9 }, (_, index) => (
             <div key={index} className="admin-nav-item">

@@ -84,33 +84,33 @@ export function ReportExportMenu({
     const html = `<!doctype html><html${isWord ? "" : ' class="excel-export"'}><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>
       @page{size:A4 landscape;margin:14mm 12mm}
       *{box-sizing:border-box}
-      body{margin:0;font:10pt/1.45 Arial,sans-serif;color:#24372d}
-      .report-header{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;padding-bottom:16px;border-bottom:3px solid #326b50}
-      .brand{color:#326b50;font-size:12pt;font-weight:700;letter-spacing:1px}
-      .brand small{display:block;margin-top:4px;color:#68786e;font-size:8pt;font-weight:400;letter-spacing:0}
+      body{margin:0;font:10pt/1.45 Arial,sans-serif;color:#0F172A;background:#F8FAFC}
+      .report-header{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;padding-bottom:16px;border-bottom:3px solid #0F766E}
+      .brand{color:#0F766E;font-size:12pt;font-weight:700;letter-spacing:1px}
+      .brand small{display:block;margin-top:4px;color:#475569;font-size:8pt;font-weight:400;letter-spacing:0}
       h1{margin:0;font-size:22pt;line-height:1.15}
-      .report-meta{margin-top:8px;color:#58695f;font-size:9pt}
+      .report-meta{margin-top:8px;color:#475569;font-size:9pt}
       .report-meta p{margin:2px 0}
-      .generated{color:#64736a;text-align:right;font-size:8pt;white-space:nowrap}
+      .generated{color:#64748B;text-align:right;font-size:8pt;white-space:nowrap}
       .report-section{margin-top:22px;break-inside:auto;page-break-inside:auto}
       .report-section+.report-section{break-before:page;page-break-before:always}
-      h2{margin:0 0 4px;color:#2f5f47;font-size:16pt}
-      h3{margin:0 0 7px;color:#3f5548;font-size:11pt}
-      .description{margin:0 0 10px;color:#58695f}
+      h2{margin:0 0 4px;color:#115E59;font-size:16pt}
+      h3{margin:0 0 7px;color:#0F172A;font-size:11pt}
+      .description{margin:0 0 10px;color:#475569}
       .metrics{width:auto;margin:10px 0 16px}
-      .metrics th{width:180px;background:#eef4ef}
+      .metrics th{width:180px;background:#CCFBF1}
       table{border-collapse:collapse;width:100%;margin:8px 0 18px;table-layout:auto;font-size:8pt}
       .excel-export col{mso-width-source:auto}
       .excel-export tr{mso-height-source:auto}
       .excel-export table{width:auto}
       .excel-export .metrics th{width:auto}
       thead{display:table-header-group}
-      th,td{padding:5px 6px;border:1px solid #c8d3ca;text-align:left;vertical-align:top;overflow-wrap:anywhere}
-      th{background:#eaf1eb;color:#30463a;font-weight:700}
+      th,td{padding:5px 6px;border:1px solid #E2E8F0;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+      th{background:#F1F5F9;color:#0F172A;font-weight:700}
       tr{break-inside:avoid;page-break-inside:avoid}
       .table-block{break-inside:auto;page-break-inside:auto}
       .table-block h3{break-after:avoid;page-break-after:avoid}
-      @media screen{body{max-width:1100px;margin:32px auto;padding:0 28px}.report-header{padding:24px;background:#f4f8f4}.report-section{padding:0 24px}}
+      @media screen{body{max-width:1100px;margin:32px auto;padding:0 28px}.report-header{padding:24px;background:#CCFBF1}.report-section{padding:0 24px}}
     </style></head><body>
       <header class="report-header"><div class="brand">VACCITRACK<small>Barangay Estefania · Animal Health</small></div>
       <div><h1>${escapeHtml(title)}</h1><div class="report-meta"><p>Selected sections: ${escapeHtml(selectedReports.map((report) => report.title).join(", "))}</p>${period}</div></div>

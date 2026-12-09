@@ -11,7 +11,7 @@ export default function Icon() {
           width: 32,
           height: 32,
           borderRadius: 10,
-          background: "#2f8065",
+          background: "#0F766E",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",

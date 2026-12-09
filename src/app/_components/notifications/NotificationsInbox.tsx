@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Bell, CheckCheck } from "lucide-react";
+import { ArrowLeft, Bell, CheckCheck, CircleCheck, Clock3, Info, TriangleAlert } from "lucide-react";
 import { markAllNotificationsRead, markNotificationRead } from "@/app/_features/notifications/notification-actions";
 import { getNotificationTab } from "@/app/_features/notifications/notification-navigation";
 import type { UserNotification } from "@/app/_features/workspace/workspace-types";
@@ -44,11 +44,22 @@ export default function NotificationsInbox({ initialNotifications, userId, role,
         {loadError && <p className="notification-load-error">Could not load notifications: {loadError}</p>}
         {visibleNotifications.length === 0 ? <div className="notifications-inbox-empty"><Bell size={24} /><strong>{filter === "unread" ? "No unread notifications" : "No notifications yet"}</strong><p>New updates will appear here.</p></div> : (
           <div className="notifications-inbox-list">
-            {visibleNotifications.map((notification) => <button className={`notifications-inbox-item ${notification.is_read ? "is-read" : "is-unread"}`} key={notification.id} onClick={() => void openNotification(notification)}>
-              <span className={`notification-icon ${notification.type === "danger" ? "danger" : ""}`}><Bell size={16} /></span>
-              <span className="notifications-inbox-copy"><strong>{notification.title}</strong><span>{notification.message}</span><small>{new Date(notification.created_at).toLocaleString()}</small></span>
-              {!notification.is_read && <span className="notifications-unread-dot" aria-label="Unread" />}
-            </button>)}
+            {visibleNotifications.map((notification) => {
+              const Icon = notification.type === "danger"
+                ? TriangleAlert
+                : notification.type === "warning"
+                  ? Clock3
+                  : notification.type === "success"
+                    ? CircleCheck
+                    : Info;
+              return (
+                <button className={`notifications-inbox-item ${notification.is_read ? "is-read" : "is-unread"}`} key={notification.id} onClick={() => void openNotification(notification)}>
+                  <span className={`notification-icon ${notification.type}`}><Icon size={16} /></span>
+                  <span className="notifications-inbox-copy"><strong>{notification.title}</strong><span>{notification.message}</span><small>{new Date(notification.created_at).toLocaleString()}</small></span>
+                  {!notification.is_read && <span className="notifications-unread-dot" aria-label="Unread" />}
+                </button>
+              );
+            })}
           </div>
         )}
       </section>

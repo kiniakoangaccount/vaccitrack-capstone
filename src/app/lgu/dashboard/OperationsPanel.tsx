@@ -207,15 +207,15 @@ export default function OperationsPanel({
           <p className="registry-filter-count" role="status" aria-live="polite">Showing {filteredAnimals.length} of {animals.length} animals matching the search and selected filters.</p>
           {loadingAnimal && <p className="admin-muted" role="status">Loading animal details...</p>}
           <div className="admin-table-wrap"><table className="admin-table">
-            <thead><tr><th>Animal</th><th>Owner / contact</th><th>Location</th><th>Vaccination</th><th>Next due</th><th>Status</th><th>Record</th></tr></thead>
+            <thead><tr><th>Owner / contact</th><th>Animal</th><th>Location</th><th>Vaccination</th><th>Next due</th><th>Status</th><th>Record</th></tr></thead>
             {filteredOwnerGroups.length === 0
               ? <tbody><tr><td colSpan={7} className="admin-table-empty">No animal records match these filters.</td></tr></tbody>
               : filteredOwnerGroups.map((group) => (
                 <tbody key={group.animals.map((animal) => animal.id).join("|")}>
                   {group.animals.map((animal, index) => (
                     <tr key={animal.id} className="admin-table-row">
-                      <td><strong>{animal.name}</strong><small>{animal.species} · {animal.classification ?? "Pet"}</small></td>
                       {index === 0 && <td rowSpan={group.animals.length}><strong>{group.owner}</strong><small>{group.contactNumbers.join(", ") || "No contact"} · {group.animals.length} {group.animals.length === 1 ? "animal" : "animals"}</small></td>}
+                      <td><strong>{animal.name}</strong><small>{animal.species} · {animal.classification ?? "Pet"}</small></td>
                       <td>{animal.purok}</td><td>{formatVaccineDate(animal.vaccineDate)}</td><td>{animal.nextDue}</td><td>{animal.status}</td>
                       <td><button className="admin-link" type="button" onClick={() => void openAnimal(animal)}>Open record</button></td>
                     </tr>

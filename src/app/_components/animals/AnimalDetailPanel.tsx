@@ -193,6 +193,7 @@ export default function AnimalDetailPanel({
         <div className="modal-heading">
           <div>
             <p className="eyebrow">ANIMAL PROFILE</p>
+            <p className="animal-detail-owner">{animal.owner || "Owner not recorded"}</p>
             <h2>{animal.name}</h2>
           </div>
           <div className="modal-heading-actions">

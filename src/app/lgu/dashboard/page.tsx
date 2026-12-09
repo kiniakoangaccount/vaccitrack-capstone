@@ -16,6 +16,7 @@ import {
   ShieldCheck, Users, PawPrint, Activity, Bell,
   LogOut, MessageSquare, Clock, XCircle, ClipboardList, CalendarDays, FileText,
   UserPlus, MapPin, Menu, CalendarClock, Syringe, Home, UsersRound,
+  ChevronDown,
 } from "lucide-react";
 import { SmsComposer } from "@/app/_components/workspace/SmsComposer";
 import AdminMapPanel from "./AdminMapPanel";
@@ -217,7 +218,7 @@ export default async function LguDashboardPage({
     managedPuroks = ((data ?? []) as ManagedPurok[]);
   }
 
-  if (supaCfg && tab === "vaccines") {
+  if (supaCfg && (tab === "vaccines" || tab === "map")) {
     const { data, error } = await db!.from("vaccines").select("id, name, species").order("name");
     if (error) throw new Error(`Could not load vaccines: ${error.message}`);
     managedVaccines = ((data ?? []) as ManagedVaccine[]);
@@ -330,26 +331,33 @@ export default async function LguDashboardPage({
       .map((member) => ({ id: member.id, fullName: member.full_name, username: member.username, role: member.role, contact: member.contact_number, status: member.status }));
   }
 
-  const navItems: { key: Tab; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { key: "overview",  label: "Overview",               icon: <Activity size={16} /> },
-    { key: "pending",   label: "Pending account review", icon: <Clock size={16} />, badge: stats.pending > 0 ? stats.pending : undefined },
-    { key: "registry", label: "Animal registry",         icon: <ClipboardList size={16} />, badge: stats.animals },
-    { key: "appointments", label: "Appointments",        icon: <CalendarClock size={16} /> },
-    { key: "planning", label: "Vaccination planning",    icon: <CalendarDays size={16} /> },
-    { key: "reports",  label: "Reports",                 icon: <FileText size={16} /> },
-    { key: "risk",     label: "Risk analysis",           icon: <ShieldCheck size={16} /> },
-    { key: "map",      label: "Coverage map",            icon: <MapPin size={16} /> },
-    { key: "pound",    label: "Stray & pound",           icon: <Home size={16} /> },
-    { key: "users",    label: "User accounts",           icon: <Users size={16} />, badge: stats.users },
-    { key: "team",     label: "Team directory",          icon: <UsersRound size={16} /> },
-    { key: "invites",  label: "Invite staff",            icon: <UserPlus size={16} /> },
-    { key: "puroks",   label: "Purok areas",             icon: <MapPin size={16} /> },
-    { key: "vaccines", label: "Vaccine types",           icon: <Syringe size={16} /> },
-    { key: "feedback", label: "Feedback",                icon: <MessageSquare size={16} />, badge: stats.feedback > 0 ? stats.feedback : undefined },
-    { key: "sms",      label: "SMS messaging",           icon: <MessageSquare size={16} /> },
-    { key: "messages", label: "Sent messages",           icon: <Clock size={16} /> },
-    { key: "audit",    label: "Audit log",               icon: <ShieldCheck size={16} /> },
+  const navGroups: { label: string; items: { key: Tab; label: string; icon: React.ReactNode; badge?: number }[] }[] = [
+    { label: "Workspace", items: [
+      { key: "overview", label: "Overview", icon: <Activity size={16} /> },
+      { key: "registry", label: "Animal registry", icon: <ClipboardList size={16} />, badge: stats.animals },
+      { key: "appointments", label: "Appointments", icon: <CalendarClock size={16} /> },
+      { key: "planning", label: "Vaccination planning", icon: <CalendarDays size={16} /> },
+      { key: "reports", label: "Reports", icon: <FileText size={16} /> },
+      { key: "risk", label: "Risk analysis", icon: <ShieldCheck size={16} /> },
+      { key: "map", label: "Coverage map", icon: <MapPin size={16} /> },
+      { key: "pound", label: "Stray & pound", icon: <Home size={16} /> },
+    ] },
+    { label: "Management", items: [
+      { key: "team", label: "Team directory", icon: <UsersRound size={16} /> },
+      { key: "feedback", label: "Feedback", icon: <MessageSquare size={16} />, badge: stats.feedback > 0 ? stats.feedback : undefined },
+      { key: "sms", label: "SMS messaging", icon: <MessageSquare size={16} /> },
+      { key: "messages", label: "Sent messages", icon: <Clock size={16} /> },
+    ] },
+    { label: "LGU administration", items: [
+      { key: "pending", label: "Pending account review", icon: <Clock size={16} />, badge: stats.pending > 0 ? stats.pending : undefined },
+      { key: "users", label: "User accounts", icon: <Users size={16} />, badge: stats.users },
+      { key: "invites", label: "Invite staff", icon: <UserPlus size={16} /> },
+      { key: "puroks", label: "Purok areas", icon: <MapPin size={16} /> },
+      { key: "vaccines", label: "Vaccine types", icon: <Syringe size={16} /> },
+      { key: "audit", label: "Audit log", icon: <ShieldCheck size={16} /> },
+    ] },
   ];
+  const navItems = navGroups.flatMap((group) => group.items);
 
   return (
     <main className="admin-shell">
@@ -360,22 +368,29 @@ export default async function LguDashboardPage({
           <span className="brand-mark brand-mark-admin"><PawPrint size={17} /></span>
           <span>VacciTrack</span>
         </div>
-        <p className="admin-sidebar-label">LGU account</p>
-        <nav className="admin-sidebar-nav">
-          {navItems.map((item) => (
-            <a
-              key={item.key}
-              href={`/lgu/dashboard?tab=${item.key}`}
-              className={`admin-nav-item admin-nav-link${tab === item.key ? " admin-nav-item-active" : ""}`}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-              {item.badge !== undefined && (
-                <span className={`admin-nav-badge${item.key === "pending" ? " admin-nav-badge-warn" : ""}`}>
-                  {item.badge}
-                </span>
-              )}
-            </a>
+        <div className="workspace"><span className="workspace-dot" /> Barangay Estefania</div>
+        <div className={`data-mode ${supaCfg ? "live" : "offline"}`}><span /> {supaCfg ? "Connected to Supabase" : "Not connected"}</div>
+        <nav className="admin-sidebar-nav" aria-label="LGU workspace navigation">
+          {navGroups.map((group) => (
+            <section className="admin-nav-group" key={group.label}>
+              <p className="admin-sidebar-label">{group.label}</p>
+              {group.items.map((item) => (
+                <a
+                  key={item.key}
+                  href={`/lgu/dashboard?tab=${item.key}`}
+                  aria-current={tab === item.key ? "page" : undefined}
+                  className={`admin-nav-item admin-nav-link${tab === item.key ? " admin-nav-item-active" : ""}`}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                  {item.badge !== undefined && (
+                    <span className={`admin-nav-badge${item.key === "pending" ? " admin-nav-badge-warn" : ""}`}>
+                      {item.badge}
+                    </span>
+                  )}
+                </a>
+              ))}
+            </section>
           ))}
         </nav>
         <div className="admin-sidebar-footer">
@@ -388,11 +403,6 @@ export default async function LguDashboardPage({
               <small>LGU official</small>
             </span>
           </div>
-          <form action={lguLogout}>
-            <button className="admin-logout-btn" type="submit" title="Sign out">
-              <LogOut size={15} />
-            </button>
-          </form>
         </div>
       </aside>
       <label htmlFor="admin-nav-toggle" className="admin-sidebar-backdrop" aria-hidden="true" />
@@ -402,10 +412,38 @@ export default async function LguDashboardPage({
         <header className="admin-topbar">
           <label htmlFor="admin-nav-toggle" className="admin-mobile-nav-toggle" aria-label="Open navigation"><Menu size={20} /></label>
           <div className="admin-crumb">
-            LGU <span>/</span> {navItems.find((n) => n.key === tab)?.label}
+            Operations <span>/</span> {navItems.find((n) => n.key === tab)?.label}
           </div>
-          <div className="admin-topbar-badge">
-            <ShieldCheck size={14} /> LGU account session
+          <div className="admin-topbar-actions">
+            <details className="admin-alert-menu">
+              <summary aria-label="Review alerts">
+                <Bell size={18} />
+                {(stats.pending + stats.feedback) > 0 && <span className="admin-alert-count">{stats.pending + stats.feedback}</span>}
+              </summary>
+              <div className="admin-popover">
+                <strong>Items to review</strong>
+                {stats.pending > 0 && <a href="/lgu/dashboard?tab=pending">{stats.pending} pending account{stats.pending === 1 ? "" : "s"}</a>}
+                {stats.feedback > 0 && <a href="/lgu/dashboard?tab=feedback">{stats.feedback} new feedback item{stats.feedback === 1 ? "" : "s"}</a>}
+                {stats.pending === 0 && stats.feedback === 0 && <p>Nothing needs review right now.</p>}
+              </div>
+            </details>
+            <details className="admin-profile-menu">
+              <summary>
+                <span className={`admin-avatar${lguPictureUrl ? " admin-avatar-photo" : ""}`}>
+                  {lguPictureUrl ? <Image src={lguPictureUrl} alt="" width={32} height={32} /> : session.username.slice(0, 2).toUpperCase()}
+                </span>
+                <span className="admin-profile-label"><strong>{session.username}</strong><small>LGU official</small></span>
+                <ChevronDown size={15} />
+              </summary>
+              <div className="admin-popover">
+                <a href="/lgu/dashboard?tab=overview">Account overview</a>
+                <a href="/lgu/dashboard?tab=puroks">Purok settings</a>
+                <a href="/lgu/dashboard?tab=vaccines">Vaccine settings</a>
+                <form action={lguLogout}>
+                  <button type="submit"><LogOut size={15} /> Sign out</button>
+                </form>
+              </div>
+            </details>
           </div>
         </header>
 
@@ -648,7 +686,7 @@ export default async function LguDashboardPage({
                 <h1>Barangay coverage map</h1>
                 <p className="heading-sub">Every registered animal across every purok, for field planning.</p>
               </div>
-              {!supaCfg ? <NotConfigured /> : <AdminMapPanel animals={mapAnimals} puroks={purokOptions} />}
+              {!supaCfg ? <NotConfigured /> : <AdminMapPanel animals={mapAnimals} puroks={purokOptions} vaccines={managedVaccines} />}
             </>
           )}
 

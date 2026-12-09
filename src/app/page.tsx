@@ -1545,13 +1545,13 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
               <AnimalFilterBuilder filters={registryFilters} onChange={updateRegistryFilters} breeds={animalFilterOptions.breeds} owners={animalFilterOptions.owners} locations={riskPurokNames} />
               <p className="registry-filter-count" role="status" aria-live="polite">Showing {filteredRegistryAnimals.length} of {animalRecords.length} animals{query.trim() ? " matching the search and selected filters." : " matching the selected filters."}</p>
               <div className="table-wrap module-table"><table>
-                <thead><tr><th>Animal</th><th>Pet owner / contact</th><th>Pin area</th><th>Impound area</th><th>Last vaccinated</th><th>Next due</th><th>Status</th></tr></thead>
+                <thead><tr><th>Pet owner / contact</th><th>Animal</th><th>Pin area</th><th>Impound area</th><th>Last vaccinated</th><th>Next due</th><th>Status</th></tr></thead>
                 {pagedRegistryOwnerGroups.map((group) => (
                   <tbody key={group.animals.map((animal) => animal.id).join("|")}>
                     {group.animals.map((animal, index) => (
                       <tr key={`module-${animal.id}`} className="row-clickable" onClick={() => openAnimalDetail(animal)}>
-                        <td><strong>{animal.name}</strong><small>{animal.species}</small></td>
                         {index === 0 && <td rowSpan={group.animals.length}><strong>{group.owner}</strong><small>{group.contactNumbers.join(", ") || "No contact"} · {group.animals.length} {group.animals.length === 1 ? "animal" : "animals"}</small></td>}
+                        <td><strong>{animal.name}</strong><small>{animal.species}</small></td>
                         <td>{animal.purok}</td><td>{animal.impoundArea || "—"}</td><td>{formatVaccineDate(animal.vaccineDate)}</td><td>{animal.nextDue}</td><td><span className={`status ${statusStyles[animal.status]}`}><i />{animal.status}</span></td>
                       </tr>
                     ))}
@@ -1579,7 +1579,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                   <td>{appointment.ownerName}</td>
                   <td>{appointment.assignedName}</td>
                   <td>{formatVaccineDate(appointment.scheduledDate)}</td>
-                  <td><span className={`status ${appointment.status === "Completed" ? "status-good" : appointment.status === "Missed" || appointment.status === "Cancelled" ? "status-danger" : "status-warn"}`}><i />{appointment.status}</span></td>
+                  <td><span className={`status ${appointment.status === "Completed" ? "status-good" : appointment.status === "Missed" || appointment.status === "Cancelled" ? "status-danger" : "status-info"}`}><i />{appointment.status}</span></td>
                   <td>{canSubmit
                     ? appointment.ownerCanConfirm
                       ? <button className="appointment-confirm-button" type="button" disabled={appointmentActionBusyId !== null} onClick={() => void submitAppointmentForConfirmation(appointment)}>{appointmentActionBusyId === appointment.id ? "Submitting…" : "Request owner confirmation"}</button>

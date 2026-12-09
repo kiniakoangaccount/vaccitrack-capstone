@@ -159,7 +159,7 @@ export default function AppointmentsPanel({
                   <td>{appointment.ownerName}</td>
                   <td>{appointment.assignedName}</td>
                   <td>{appointment.scheduledDate}</td>
-                  <td>{appointment.status}</td>
+                  <td><span className={`status ${appointment.status === "Completed" ? "status-good" : appointment.status === "Missed" || appointment.status === "Cancelled" ? "status-danger" : "status-info"}`}><i />{appointment.status}</span></td>
                   <td>{appointment.ownerConfirmedAt
                     ? `Owner confirmed ${formatVerificationDate(appointment.ownerConfirmedAt)}`
                     : appointment.status === "Awaiting owner confirmation"

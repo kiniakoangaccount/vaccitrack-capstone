@@ -85,7 +85,7 @@ export default function OwnerAppointmentConfirmations() {
                   <strong>{appointment.animalName}</strong>
                   <small>Assigned BHW: {appointment.assignedName}</small>
                 </div>
-                <span className={`status ${appointment.status === "Completed" ? "status-good" : appointment.status === "Missed" || appointment.status === "Cancelled" ? "status-danger" : "status-warn"}`}>
+                <span className={`status ${appointment.status === "Completed" ? "status-good" : appointment.status === "Missed" || appointment.status === "Cancelled" ? "status-danger" : "status-info"}`}>
                   <i />{appointment.status}
                 </span>
               </div>
