@@ -83,15 +83,40 @@ export default async function LguDashboardPage({
   }
 
   // ── Live stats (always fetched) ───────────────────────────
-  const [totalAnimals, vaccAnimals, pendingUsers, totalUsers, feedbackNew] = supaCfg
+  const [totalAnimals, vaccAnimals, pendingUsers, totalUsers, feedbackNew, animalStatusRows] = supaCfg
     ? await Promise.all([
         db!.from("animals").select("id", { count: "exact", head: true }),
         db!.from("animals").select("id", { count: "exact", head: true }).eq("vaccinated", true),
         db!.from("profiles").select("id", { count: "exact", head: true }).eq("status", "pending").neq("role", "client"),
         db!.from("profiles").select("id", { count: "exact", head: true }),
         db!.from("feedback").select("id", { count: "exact", head: true }).eq("status", "New"),
+        db!.from("animals").select("vaccinated, vaccine_date, next_due_date"),
       ])
-    : [null, null, null, null, null];
+    : [null, null, null, null, null, null];
+
+  const statusRows = ((animalStatusRows?.data ?? []) as {
+    vaccinated: boolean;
+    vaccine_date: string | null;
+    next_due_date: string | null;
+  }[]);
+  const registryStatusCounts = {
+    vaccinated: 0,
+    dueSoon: 0,
+    expired: 0,
+    unvaccinated: 0,
+  };
+  for (const row of statusRows) {
+    const status = getAnimalStatus(
+      Boolean(row.vaccinated),
+      getVaccinationDueDate(row.vaccine_date, row.next_due_date),
+      new Date(),
+      row.vaccine_date,
+    );
+    if (status === "Vaccinated") registryStatusCounts.vaccinated += 1;
+    else if (status === "Due soon") registryStatusCounts.dueSoon += 1;
+    else if (status === "Expired") registryStatusCounts.expired += 1;
+    else registryStatusCounts.unvaccinated += 1;
+  }
 
   const stats = {
     animals: totalAnimals?.count ?? 0,
@@ -100,10 +125,23 @@ export default async function LguDashboardPage({
     users: totalUsers?.count ?? 0,
     feedback: feedbackNew?.count ?? 0,
   };
-  const vaccinationCoverage = stats.animals > 0 ? stats.vaccinated / stats.animals : 0;
-  const vaccinationPercent = Math.round(vaccinationCoverage * 100);
-  const unvaccinatedAnimals = Math.max(stats.animals - stats.vaccinated, 0);
   const coverageCircumference = 2 * Math.PI * 50;
+  let registryStatusOffset = 0;
+  const registryStatusSegments = [
+    { id: "vaccinated", count: registryStatusCounts.vaccinated },
+    { id: "due-soon", count: registryStatusCounts.dueSoon },
+    { id: "expired", count: registryStatusCounts.expired },
+    { id: "unvaccinated", count: registryStatusCounts.unvaccinated },
+  ].map((category) => {
+    const length = stats.animals > 0 ? (category.count / stats.animals) * coverageCircumference : 0;
+    const segment = {
+      ...category,
+      dashArray: `${length} ${coverageCircumference - length}`,
+      dashOffset: -registryStatusOffset,
+    };
+    registryStatusOffset += length;
+    return segment;
+  });
 
   // ── Tab data ──────────────────────────────────────────────
   let profiles: Profile[] = [];
@@ -419,38 +457,52 @@ export default async function LguDashboardPage({
                     <div>
                       <p className="eyebrow">VACCINATION</p>
                       <h2 id="admin-coverage-title">Recorded vaccination status</h2>
-                      <p>Share of registered animal records marked vaccinated.</p>
+                      <p>Breakdown of every registered animal by vaccination status.</p>
                     </div>
                     <Link href="/lgu/dashboard?tab=registry" className="admin-link">View registry <span>→</span></Link>
                   </div>
                   <div className="admin-coverage-content">
                     <div className="admin-coverage-donut">
-                      <svg viewBox="0 0 120 120" role="img" aria-label={`${vaccinationPercent}% of ${stats.animals} registered animals are marked vaccinated`}>
+                      <svg viewBox="0 0 120 120" role="img" aria-label={`Vaccination status: ${registryStatusCounts.vaccinated} vaccinated, ${registryStatusCounts.dueSoon} due soon, ${registryStatusCounts.expired} expired, and ${registryStatusCounts.unvaccinated} unvaccinated out of ${stats.animals} registered animals`}>
                         <circle className="admin-coverage-track" cx="60" cy="60" r="50" />
-                        <circle
-                          className="admin-coverage-ring"
-                          cx="60"
-                          cy="60"
-                          r="50"
-                          transform="rotate(-90 60 60)"
-                          strokeDasharray={`${vaccinationCoverage * coverageCircumference} ${coverageCircumference}`}
-                        />
-                        <text className="admin-coverage-value" x="60" y="58" textAnchor="middle">{vaccinationPercent}%</text>
-                        <text className="admin-coverage-caption" x="60" y="75" textAnchor="middle">vaccinated</text>
+                        {registryStatusSegments.map((segment) => (
+                          <circle
+                            key={segment.id}
+                            className={`admin-coverage-ring ${segment.id}`}
+                            cx="60"
+                            cy="60"
+                            r="50"
+                            transform="rotate(-90 60 60)"
+                            strokeDasharray={segment.dashArray}
+                            strokeDashoffset={segment.dashOffset}
+                          />
+                        ))}
+                        <text className="admin-coverage-value" x="60" y="58" textAnchor="middle">{stats.animals}</text>
+                        <text className="admin-coverage-caption" x="60" y="75" textAnchor="middle">registered</text>
                       </svg>
                     </div>
                     <div className="admin-coverage-legend">
                       <div className="admin-coverage-legend-row">
                         <span className="admin-coverage-dot vaccinated" aria-hidden="true" />
-                        <span>Marked vaccinated</span>
-                        <strong>{stats.vaccinated}</strong>
+                        <span>Vaccinated</span>
+                        <strong>{registryStatusCounts.vaccinated}</strong>
+                      </div>
+                      <div className="admin-coverage-legend-row">
+                        <span className="admin-coverage-dot due-soon" aria-hidden="true" />
+                        <span>Due soon</span>
+                        <strong>{registryStatusCounts.dueSoon}</strong>
+                      </div>
+                      <div className="admin-coverage-legend-row">
+                        <span className="admin-coverage-dot expired" aria-hidden="true" />
+                        <span>Expired</span>
+                        <strong>{registryStatusCounts.expired}</strong>
                       </div>
                       <div className="admin-coverage-legend-row">
                         <span className="admin-coverage-dot unvaccinated" aria-hidden="true" />
-                        <span>Not marked vaccinated</span>
-                        <strong>{unvaccinatedAnimals}</strong>
+                        <span>Unvaccinated</span>
+                        <strong>{registryStatusCounts.unvaccinated}</strong>
                       </div>
-                      <p>Based on the vaccination flag in each animal record; this does not account for whether a vaccine is currently due.</p>
+                      <p>Based on vaccination history and the next due date for each animal record.</p>
                     </div>
                   </div>
                 </section>

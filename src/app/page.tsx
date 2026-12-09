@@ -799,20 +799,18 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
 
   const dashboardStats = useMemo(() => ({
     registered: animalRecords.length,
-    vaccinated: animalRecords.filter(isCurrentVaccinated).length,
+    vaccinated: animalRecords.filter((animal) => animal.status === "Vaccinated").length,
     unvaccinated: animalRecords.filter((animal) => !hasVaccinationHistory(animal)).length,
     dueSoon: animalRecords.filter((animal) => animal.status === "Due soon").length,
     overdue: animalRecords.filter(isExpiredVaccination).length,
   }), [animalRecords]);
-  const dashboardVaccinationPercent = dashboardStats.registered
-    ? Math.round((dashboardStats.vaccinated / dashboardStats.registered) * 100)
-    : 0;
   const dashboardVaccinationSegments = useMemo(() => {
     const circumference = 2 * Math.PI * 50;
     const categories = [
-      { id: "current", label: "Current vaccination", count: dashboardStats.vaccinated },
+      { id: "vaccinated", label: "Vaccinated", count: dashboardStats.vaccinated },
+      { id: "due-soon", label: "Due soon", count: dashboardStats.dueSoon },
       { id: "expired", label: "Expired vaccination", count: dashboardStats.overdue },
-      { id: "never", label: "Never vaccinated", count: dashboardStats.unvaccinated },
+      { id: "unvaccinated", label: "Unvaccinated", count: dashboardStats.unvaccinated },
     ];
     let offset = 0;
     return categories.map((category) => {
@@ -1711,7 +1709,6 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                   </div>
                 </section>
               </div>
-              <p className="risk-explainer"><strong>Risk calculation:</strong> At-risk share = (unvaccinated + expired) ÷ registered animals. Unvaccinated means no vaccination history; expired means the last recorded vaccination was more than one year ago. A purok is moderate when more than 30% are at risk and high when more than 50% are at risk. The separate 70% coverage target counts animals vaccinated within one year, including those due in the next 30 days. Select a purok card to view its animal records.</p>
               <div className="risk-filter-bar">
                 <span className="risk-filter-label">Filter by risk level:</span>
                 {(["All", "HIGH", "MODERATE", "LOW", "NO DATA"] as const).map((level) => (
@@ -1792,7 +1789,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
             <div className="panel-heading">
               <div>
                 <h2 id="dashboard-vaccination-heading">Vaccination status breakdown</h2>
-                <p>Current, expired, and never-vaccinated animal records</p>
+                <p>Vaccinated, due soon, expired, and unvaccinated animal records</p>
               </div>
             </div>
             <div className="dashboard-vaccination-content">
@@ -1800,7 +1797,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                 <svg
                   viewBox="0 0 120 120"
                   role="img"
-                  aria-label={`Vaccination status: ${dashboardStats.vaccinated} current, ${dashboardStats.overdue} expired, and ${dashboardStats.unvaccinated} never vaccinated, out of ${dashboardStats.registered} registered animals`}
+                  aria-label={`Vaccination status: ${dashboardStats.vaccinated} vaccinated, ${dashboardStats.dueSoon} due soon, ${dashboardStats.overdue} expired, and ${dashboardStats.unvaccinated} unvaccinated, out of ${dashboardStats.registered} registered animals`}
                 >
                   <circle className="dashboard-vaccination-track" cx="60" cy="60" r="50" />
                   {dashboardVaccinationSegments.map((segment) => (
@@ -1815,8 +1812,8 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                       strokeDashoffset={segment.dashOffset}
                     />
                   ))}
-                  <text className="dashboard-vaccination-value" x="60" y="58" textAnchor="middle">{dashboardVaccinationPercent}%</text>
-                  <text className="dashboard-vaccination-caption" x="60" y="75" textAnchor="middle">current</text>
+                  <text className="dashboard-vaccination-value" x="60" y="58" textAnchor="middle">{dashboardStats.registered}</text>
+                  <text className="dashboard-vaccination-caption" x="60" y="75" textAnchor="middle">registered</text>
                 </svg>
               </div>
               <div className="dashboard-vaccination-legend">
@@ -1828,7 +1825,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                     <small>{segment.percent}%</small>
                   </div>
                 ))}
-                <p>Current includes animals that are up to date or due within 30 days. Due-soon animals are also listed under Upcoming follow-up.</p>
+                <p>Vaccinated means up to date beyond 30 days. Due soon includes animals due within 30 days.</p>
               </div>
             </div>
           </section>}

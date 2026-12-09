@@ -1,5 +1,6 @@
 import { DOG_BREEDS, CAT_BREEDS } from "@/lib/breed-data";
 import { VACCINE_DATA } from "@/lib/vaccine-data";
+import { getPurokRiskLevel } from "@/lib/purok-risk";
 import type { Animal, AnimalFilters } from "@/app/_features/workspace/workspace-types";
 
 export type AnimalOwnerGroup = {
@@ -141,7 +142,7 @@ export function buildPurokRiskRows(animals: Animal[], purokNames: string[]) {
     const atRiskRate = records.length ? Math.round((atRisk / records.length) * 100) : 0;
     const coverageRate = records.length ? Math.round((vaccinated / records.length) * 100) : 0;
     const gapToTarget = Math.max(0, Math.ceil(records.length * 0.7) - vaccinated);
-    const risk = records.length === 0 ? "NO DATA" : atRisk * 2 > records.length ? "HIGH" : atRisk * 10 > records.length * 3 ? "MODERATE" : "LOW";
+    const risk = getPurokRiskLevel(records.length, atRisk);
     return { purok: purokName, total: records.length, vaccinated, unvaccinated, overdue, atRisk, dueSoon, notScheduled, gapToTarget, coverageRate, unvaccinatedRate, atRiskRate, risk };
   });
 }
