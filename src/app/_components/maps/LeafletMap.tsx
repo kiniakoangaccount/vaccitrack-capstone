@@ -168,7 +168,6 @@ export default function LeafletMap({
   const [statusFilter, setStatusFilter] = useState("All");
   const [purokFilter, setPurokFilter] = useState("");
   const [mapSearch, setMapSearch] = useState("");
-  const [selectedId, setSelectedId] = useState<MapAnimal["id"] | null>(null);
 
   // Read the latest pickMode/onPickCoordinates from the click handler via refs
   // instead of the effect below, so the map is created once per mount and
@@ -455,25 +454,39 @@ export default function LeafletMap({
         `<strong>${escapeHtml(animal.name)}</strong><br/>${escapeHtml(animal.species)} · ${escapeHtml(animal.purok)}` +
         `<br/>${escapeHtml(classification)} · ${escapeHtml(animal.owner)}<br/><em>${escapeHtml(category)}</em>` +
         (approximate ? "<br/><small>Approximate position (purok center)</small>" : "");
+      const popup =
+        `<div class="leaflet-animal-popup">` +
+        `<strong>${escapeHtml(animal.name)}</strong>` +
+        `<span>${escapeHtml(animal.species)} · ${escapeHtml(animal.purok)}</span>` +
+        `<span>${escapeHtml(classification)} · ${escapeHtml(animal.owner)}</span>` +
+        (approximate ? `<small>Approximate position (purok center)</small>` : "") +
+        `<em class="status ${statusClass(category)}"><i></i>${escapeHtml(category)}</em>` +
+        `<dl class="leaflet-animal-details">` +
+        `<div><dt>Contact</dt><dd>${escapeHtml(animal.contact || "Not recorded")}</dd></div>` +
+        `<div><dt>Breed</dt><dd>${escapeHtml(animal.breed || "Not recorded")}</dd></div>` +
+        `<div><dt>Age</dt><dd>${animal.age == null ? "Not recorded" : `${animal.age} months`}</dd></div>` +
+        `<div><dt>Vaccine</dt><dd>${escapeHtml(animal.vaccineType || "Not recorded")}</dd></div>` +
+        `<div><dt>Last vaccinated</dt><dd>${escapeHtml(formatMapDate(animal.vaccineDate))}</dd></div>` +
+        `<div><dt>Next due</dt><dd>${escapeHtml(formatMapDate(animal.nextDueDate))}</dd></div>` +
+        `</dl></div>`;
 
       const iconSize = animalMarkerSize(mapInstance.current?.getZoom() ?? 14);
       const marker = L.marker([lat, lng], {
         title: `${animal.name} — ${category}. Click to show details.`,
         icon: animalIcon(color, animal.species, approximate, iconSize),
-      }).bindTooltip(tooltip, { direction: "top" });
+      })
+        .bindTooltip(tooltip, { direction: "top" })
+        .bindPopup(popup, { maxWidth: 280, autoPan: true });
       clusterMarkerColors.set(marker, color);
       animalMarkerDetails.set(marker, { species: animal.species, approximate });
       marker.on("click", () => {
         marker.closeTooltip();
-        setSelectedId(animal.id);
+        marker.openPopup();
         onAnimalSelectRef.current?.(animal.id);
       });
       cluster.addLayer(marker);
     }
   }, [placed, mapView, mapSearch, speciesFilter, classificationFilter, statusFilter, purokFilter]);
-
-  const selectedPlaced = selectedId === null ? null : (placed.find((p) => p.animal.id === selectedId) ?? null);
-  const selectedAnimal = mapView === "Animals" ? selectedPlaced?.animal ?? null : null;
 
   return (
     <div className="leaflet-map-wrap">
@@ -506,7 +519,6 @@ export default function LeafletMap({
                 aria-pressed={mapView === view}
                 className={`leaflet-toggle${mapView === view ? " active" : ""}`}
                 onClick={() => {
-                  setSelectedId(null);
                   setMapView(view);
                 }}
               >
@@ -551,28 +563,6 @@ export default function LeafletMap({
               </li>
             ))}
           </ol>
-        </div>
-      )}
-      {selectedAnimal && (
-        <div className="leaflet-popup" role="region" aria-label={`${selectedAnimal.name} animal details`} aria-live="polite">
-          <button type="button" aria-label="Close animal details" className="leaflet-popup-close" onClick={() => setSelectedId(null)}>×</button>
-          <strong>{selectedAnimal.name}</strong>
-          <span>{selectedAnimal.species} · {selectedAnimal.purok}</span>
-          <span>{selectedAnimal.classification ?? "Pet"}</span>
-          <span>{selectedAnimal.owner}</span>
-          {selectedPlaced?.approximate && <span>Approximate position (purok center)</span>}
-          <em className={`status ${statusClass(vaccinationCategory(selectedAnimal))}`}>
-            <i />{vaccinationCategory(selectedAnimal)}
-          </em>
-          <dl className="leaflet-popup-details">
-            <div><dt>Owner</dt><dd>{selectedAnimal.owner || "Not recorded"}</dd></div>
-            <div><dt>Contact</dt><dd>{selectedAnimal.contact || "Not recorded"}</dd></div>
-            <div><dt>Breed</dt><dd>{selectedAnimal.breed || "Not recorded"}</dd></div>
-            <div><dt>Age</dt><dd>{selectedAnimal.age == null ? "Not recorded" : `${selectedAnimal.age} months`}</dd></div>
-            <div><dt>Vaccine</dt><dd>{selectedAnimal.vaccineType || "Not recorded"}</dd></div>
-            <div><dt>Last vaccinated</dt><dd>{formatMapDate(selectedAnimal.vaccineDate)}</dd></div>
-            <div><dt>Next due</dt><dd>{formatMapDate(selectedAnimal.nextDueDate)}</dd></div>
-          </dl>
         </div>
       )}
     </div>
