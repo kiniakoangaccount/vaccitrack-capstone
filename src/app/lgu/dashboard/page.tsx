@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { getLguSession, lguLogout } from "../actions";
+import LguSidebarLink from "./LguSidebarLink";
 import { createAdminClient } from "@/lib/supabase-admin";
 import UsersPanel from "./UsersPanel";
 import PendingPanel from "./PendingPanel";
@@ -374,7 +375,7 @@ export default async function LguDashboardPage({
             <section className="admin-nav-group" key={group.label}>
               <p className="nav-label admin-sidebar-label">{group.label}</p>
               {group.items.map((item) => (
-                <a
+                <LguSidebarLink
                   key={item.key}
                   href={`/lgu/dashboard?tab=${item.key}`}
                   aria-current={tab === item.key ? "page" : undefined}
@@ -387,7 +388,7 @@ export default async function LguDashboardPage({
                       {item.badge}
                     </span>
                   )}
-                </a>
+                </LguSidebarLink>
               ))}
             </section>
           ))}

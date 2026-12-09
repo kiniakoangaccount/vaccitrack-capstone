@@ -352,6 +352,7 @@ button[data-loading="true"]::after { content: ""; display: inline-block; width: 
   body.printing-report { color: #23372d !important; background: #fff !important; font: 9pt/1.4 Arial, sans-serif; }
   body.printing-report .sidebar,
   body.printing-report .sidebar-backdrop,
+  body.printing-report .admin-sidebar-backdrop,
   body.printing-report .topbar,
   body.printing-report .page-content > :not(.workspace-panel),
   body.printing-report .workspace-panel > :not(.report-module),

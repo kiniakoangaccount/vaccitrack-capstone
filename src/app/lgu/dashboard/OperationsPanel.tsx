@@ -2,21 +2,26 @@
 
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, Download, FileText, PawPrint, Plus, Search, ShieldCheck, Syringe, Users, X } from "lucide-react";
+import { Activity, PawPrint, Plus, Search, ShieldCheck, Syringe, Users, X } from "lucide-react";
 import AnimalDetailPanel, { type VaccinationHistoryRow } from "@/app/_components/animals/AnimalDetailPanel";
 import { updatePoundStatus, type PoundStatus } from "@/app/_features/animals/pound-actions";
 import {
+  AGE_GROUP_ORDER,
   ageGroupLabel,
   buildCoverageBreakdown,
   buildPurokRiskRows,
   formatVaccineDate,
   getAnimalOwnerOptions,
   groupAnimalsByOwner,
+  hasVaccinationHistory,
+  isCurrentVaccinated,
+  isExpiredVaccination,
   matchesAnimalFilters,
 } from "@/app/_features/animals/animal-analytics";
 import { getLguAnimalDetail, createLguAnimal, type LguAnimalInput } from "./operations-actions";
-import type { Animal, AnimalFilters } from "@/app/_features/workspace/workspace-types";
+import type { Animal, AnimalFilters, ReportData, ReportId } from "@/app/_features/workspace/workspace-types";
 import AnimalFilterBuilder from "@/app/_components/workspace/AnimalFilterBuilder";
+import { ReportExportMenu, ReportSectionView } from "@/app/_components/workspace/VaccinationReportComponents";
 import type { ManagedPurok } from "./purok-actions";
 import { VACCINE_DATA, type VaccineEntry } from "@/lib/vaccine-data";
 import { addMonthsToDateIso, todayLocalIso } from "@/lib/dates";
@@ -32,21 +37,6 @@ const INITIAL_FORM: LguAnimalInput = {
   sex: "", breed: "", age: "", color: "", impoundArea: "", vaccineDate: "", nextDueDate: "",
   vaccineType: VACCINE_DATA[0].name, latitude: "", longitude: "", notes: "",
 };
-
-function csvCell(value: string | number) {
-  return `"${String(value).replace(/"/g, '""')}"`;
-}
-
-function downloadCsv(filename: string, rows: (string | number)[][]) {
-  const contents = rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
-  const blob = new Blob([`\uFEFF${contents}`], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
-}
 
 function dateWithinRange(date: string | null | undefined, from: string, to: string) {
   return Boolean(date && date >= from && date <= to);
@@ -77,6 +67,9 @@ export default function OperationsPanel({
   const [createForm, setCreateForm] = useState<LguAnimalInput>({ ...INITIAL_FORM, purok: puroks[0]?.name ?? "", vaccineType: vaccines[0]?.name ?? "" });
   const [saving, setSaving] = useState(false);
   const [range, setRange] = useState({ from: "2026-01-01", to: "2026-12-31" });
+  const [activeReportTab, setActiveReportTab] = useState<ReportId | "all">("all");
+  const [selectedReportIds, setSelectedReportIds] = useState<ReportId[]>(["animals", "vaccinations", "maps", "pound"]);
+  const [reportFilters, setReportFilters] = useState<AnimalFilters>(EMPTY_FILTERS);
   const detailRequestId = useRef(0);
 
   const filteredAnimals = useMemo(() => {
@@ -181,8 +174,172 @@ export default function OperationsPanel({
     unvaccinated: animals.filter((animal) => animal.status === "Unvaccinated").length,
   };
 
+  const filteredReportAnimals = useMemo(
+    () => animals.filter((animal) => matchesAnimalFilters(animal, reportFilters)),
+    [animals, reportFilters],
+  );
+  const reportAnimals = range.to < range.from
+    ? []
+    : filteredReportAnimals.filter((animal) => !animal.nextDueDate || (animal.nextDueDate >= range.from && animal.nextDueDate <= range.to));
+  const reportPurokNames = Array.from(new Set([
+    ...animalFilterOptions.locations,
+    ...filteredReportAnimals.map((animal) => animal.purok?.trim() || "Unassigned"),
+  ])).filter((location) => reportFilters.location === "All"
+    || location.toLocaleLowerCase().includes(reportFilters.location.toLocaleLowerCase()));
+  const reportRiskRows = buildPurokRiskRows(filteredReportAnimals, reportPurokNames);
+  const reportSummary = {
+    total: reportAnimals.length,
+    vaccinated: reportAnimals.filter(isCurrentVaccinated).length,
+    unvaccinated: reportAnimals.filter((animal) => !hasVaccinationHistory(animal)).length,
+    expired: reportAnimals.filter(isExpiredVaccination).length,
+    impounded: reportAnimals.filter((animal) => animal.impoundArea).length,
+  };
+  const coverageBySpecies = buildCoverageBreakdown(reportAnimals, (animal) => animal.species);
+  const coverageByBreed = buildCoverageBreakdown(reportAnimals, (animal) => animal.breed?.trim() || "Unspecified");
+  const coverageByAgeGroup = buildCoverageBreakdown(reportAnimals, (animal) => ageGroupLabel(animal.age), AGE_GROUP_ORDER);
+  const coverageByVaccine = buildCoverageBreakdown(reportAnimals, (animal) => animal.vaccineType?.trim() || "Not recorded");
+  const coverageTables = [
+    { title: "Coverage by species", rows: coverageBySpecies },
+    { title: "Coverage by breed", rows: coverageByBreed },
+    { title: "Coverage by age group", rows: coverageByAgeGroup },
+    { title: "Coverage by vaccine type", rows: coverageByVaccine },
+  ].map(({ title, rows }) => ({
+    title,
+    headers: ["Group", "Animals", "Vaccinated", "Coverage"],
+    rows: rows.map((row) => [row.label, row.total, row.vaccinated, `${row.rate}%`]),
+    emptyMessage: "No coverage data is available.",
+  }));
+  const allStrayAnimals = filteredReportAnimals.filter((animal) => (animal.classification ?? "Pet") === "Stray");
+  const animalsWithPins = filteredReportAnimals.filter((animal) => animal.latitude != null && animal.longitude != null);
+  const reportSections: ReportData[] = [
+    {
+      id: "animals",
+      title: "Animal report",
+      description: "Registered animals, owners, and identifying details.",
+      metrics: [
+        { label: "Total animals", value: filteredReportAnimals.length },
+        { label: "Dogs", value: filteredReportAnimals.filter((animal) => animal.species === "Dog").length },
+        { label: "Cats", value: filteredReportAnimals.filter((animal) => animal.species === "Cat").length },
+        { label: "Strays", value: allStrayAnimals.length },
+      ],
+      tables: [{
+        title: "Animal registry",
+        headers: ["Animal", "Species", "Classification", "Breed", "Age (months)", "Owner", "Contact", "Purok", "Vaccination status"],
+        rows: filteredReportAnimals.map((animal) => [
+          animal.name,
+          animal.species,
+          animal.classification ?? "Pet",
+          animal.breed || "Not recorded",
+          animal.age ?? "Not recorded",
+          animal.owner,
+          animal.contact || "Not recorded",
+          animal.purok,
+          animal.status,
+        ]),
+        emptyMessage: "No animal records are available.",
+      }],
+    },
+    {
+      id: "vaccinations",
+      title: "Vaccination report",
+      description: `Vaccination schedules and coverage from ${range.from} to ${range.to}.`,
+      metrics: [
+        { label: "Records in range", value: reportSummary.total },
+        { label: "Vaccinated", value: reportSummary.vaccinated },
+        { label: "Expired", value: reportSummary.expired },
+        { label: "Unvaccinated", value: reportSummary.unvaccinated },
+        { label: "In impound", value: reportSummary.impounded },
+        { label: "Vaccinated during period", value: filteredReportAnimals.filter((animal) => dateWithinRange(animal.vaccineDate, range.from, range.to)).length },
+      ],
+      tables: [
+        {
+          title: "Vaccination schedule",
+          headers: ["Animal", "Species", "Owner", "Purok", "Vaccine", "Last vaccinated", "Next due", "Status"],
+          rows: reportAnimals.map((animal) => [
+            animal.name,
+            animal.species,
+            animal.owner,
+            animal.purok,
+            animal.vaccineType || "Not recorded",
+            animal.vaccineDate ? formatVaccineDate(animal.vaccineDate) : "Not recorded",
+            animal.nextDue,
+            animal.status,
+          ]),
+          emptyMessage: "No vaccination records match this date range.",
+        },
+        ...coverageTables,
+      ],
+    },
+    {
+      id: "maps",
+      title: "Map coverage report",
+      description: "Purok-level vaccination coverage and animal locations recorded on the map.",
+      metrics: [
+        { label: "Puroks monitored", value: reportRiskRows.length },
+        { label: "Animals with map pins", value: animalsWithPins.length },
+        { label: "Animals without map pins", value: filteredReportAnimals.length - animalsWithPins.length },
+        { label: "Total animals", value: filteredReportAnimals.length },
+      ],
+      tables: [
+        {
+          title: "Coverage by purok",
+          headers: ["Purok", "Animals", "Vaccinated", "Expired", "Unvaccinated", "Coverage", "Risk level"],
+          rows: reportRiskRows.map((row) => [row.purok, row.total, row.vaccinated, row.overdue, row.unvaccinated, `${row.coverageRate}%`, row.risk]),
+          emptyMessage: "No purok coverage data is available.",
+        },
+        {
+          title: "Animals with map pins",
+          headers: ["Animal", "Species", "Purok", "Latitude", "Longitude", "Vaccination status"],
+          rows: animalsWithPins.map((animal) => [
+            animal.name,
+            animal.species,
+            animal.purok,
+            animal.latitude ?? "Not recorded",
+            animal.longitude ?? "Not recorded",
+            animal.status,
+          ]),
+          emptyMessage: "No animals have map coordinates recorded.",
+        },
+      ],
+    },
+    {
+      id: "pound",
+      title: "Stray & pound report",
+      description: "Stray animal intake, impound location, and current outcome status.",
+      metrics: [
+        { label: "Total strays", value: allStrayAnimals.length },
+        { label: "Under observation", value: allStrayAnimals.filter((animal) => (animal.poundStatus ?? "Under Observation") === "Under Observation").length },
+        { label: "Up for adoption", value: allStrayAnimals.filter((animal) => animal.poundStatus === "Up for Adoption").length },
+        { label: "Reclaimed", value: allStrayAnimals.filter((animal) => animal.poundStatus === "Reclaimed").length },
+      ],
+      tables: [{
+        title: "Stray and pound records",
+        headers: ["Animal", "Species", "Owner / contact", "Purok", "Impound area", "Pound status", "Vaccination status"],
+        rows: allStrayAnimals.map((animal) => [
+          animal.name,
+          animal.species,
+          `${animal.owner} / ${animal.contact || "No contact"}`,
+          animal.purok,
+          animal.impoundArea || "Not recorded",
+          animal.poundStatus ?? "Under Observation",
+          animal.status,
+        ]),
+        emptyMessage: "No stray or pound records are available.",
+      }],
+    },
+  ];
+  const visibleReports = activeReportTab === "all"
+    ? reportSections
+    : reportSections.filter((report) => report.id === activeReportTab);
+
+  function printReport() {
+    document.body.classList.add("printing-report", "printing-selected-reports");
+    window.print();
+    document.body.classList.remove("printing-selected-reports", "printing-report");
+  }
+
   return (
-    <div className="lgu-operations-panel">
+    <div className={`lgu-operations-panel${tab === "reports" ? " workspace-panel" : ""}`}>
       {error && <p className="admin-form-error" role="alert">{error}</p>}
 
       {tab === "registry" && (
@@ -261,23 +418,71 @@ export default function OperationsPanel({
       )}
 
       {tab === "reports" && (
-        <>
-          <Heading eyebrow="REPORTING" title="Animal health reports" description="Review registry and vaccination coverage, then export a CSV summary." />
-          <div className="admin-operations-filters admin-report-range">
-            <label>Vaccination records from<input type="date" value={range.from} onChange={(event) => setRange({ ...range, from: event.target.value })} /></label>
+        <div className="module-content report-module">
+          <div className="module-intro">
+            <div>
+              <p className="eyebrow">REPORTING</p>
+              <h2>Animal health reports</h2>
+              <p>View separate reports for animals, vaccinations, map coverage, and stray/pound records.</p>
+              <p className="report-period">Vaccination period: {range.from} to {range.to}</p>
+            </div>
+            <ReportExportMenu
+              reports={reportSections}
+              selectedReportIds={selectedReportIds}
+              onSelectedReportIdsChange={setSelectedReportIds}
+              rangeInvalid={range.to < range.from}
+              reportPeriod={`${range.from} to ${range.to}`}
+              onPrint={printReport}
+            />
+          </div>
+          <div className="report-tabs no-print" role="group" aria-label="Report categories">
+            {([
+              { id: "all", label: "All reports" },
+              { id: "animals", label: "Animals" },
+              { id: "vaccinations", label: "Vaccinations" },
+              { id: "maps", label: "Map coverage" },
+              { id: "pound", label: "Stray & pound" },
+            ] as { id: ReportId | "all"; label: string }[]).map((reportTab) => (
+              <button
+                type="button"
+                aria-pressed={activeReportTab === reportTab.id}
+                className={`report-tab ${activeReportTab === reportTab.id ? "selected" : ""}`}
+                key={reportTab.id}
+                onClick={() => setActiveReportTab(reportTab.id)}
+              >
+                {reportTab.label}
+              </button>
+            ))}
+          </div>
+          <div className="report-controls no-print">
+            <label>Vaccination report from<input type="date" value={range.from} onChange={(event) => setRange({ ...range, from: event.target.value })} /></label>
             <label>To<input type="date" min={range.from} value={range.to} onChange={(event) => setRange({ ...range, to: event.target.value })} /></label>
-            <button className="admin-btn-primary" type="button" disabled={range.to < range.from} onClick={() => downloadCsv("vaccitrack-animal-report.csv", reportRows(animals, range.from, range.to))}><Download size={15} />Export report</button>
           </div>
-          <div className="admin-stat-grid">
-            <Stat icon={<PawPrint size={17} />} label="Total registered" value={animals.length} />
-            <Stat icon={<Syringe size={17} />} label="Currently covered" value={statusSummary.vaccinated} />
-            <Stat icon={<Activity size={17} />} label="Vaccinations in period" value={animals.filter((animal) => dateWithinRange(animal.vaccineDate, range.from, range.to)).length} />
-            <Stat icon={<ShieldCheck size={17} />} label="Stray / pound records" value={animals.filter((animal) => animal.classification === "Stray").length} />
+          <div className="no-print report-animal-filters">
+            <AnimalFilterBuilder filters={reportFilters} onChange={setReportFilters} breeds={animalFilterOptions.breeds} owners={animalFilterOptions.owners} locations={animalFilterOptions.locations} />
           </div>
-          <CoverageTable title="Coverage by species" rows={buildCoverageBreakdown(animals, (animal) => animal.species)} />
-          <CoverageTable title="Coverage by purok" rows={buildCoverageBreakdown(animals, (animal) => animal.purok, puroks.map((purok) => purok.name))} />
-          <CoverageTable title="Coverage by age group" rows={buildCoverageBreakdown(animals, (animal) => ageGroupLabel(animal.age))} />
-        </>
+          <p className="report-filter-count no-print" role="status" aria-live="polite">
+            Showing {filteredReportAnimals.length} of {animals.length} animals matching the selected filters. Owner selection includes all pets registered to that owner.
+          </p>
+          {range.to < range.from && (activeReportTab === "all" || activeReportTab === "vaccinations") && <p className="form-error">The end date must be on or after the start date.</p>}
+          <div className="report-current-view">
+            {visibleReports.map((report) => <ReportSectionView key={report.id} report={report} />)}
+          </div>
+          <div className="print-selected-reports">
+            <header className="print-report-header">
+              <div className="print-report-brand">VACCITRACK<span>Barangay Estefania · Animal Health</span></div>
+              <div>
+                <p className="print-report-kicker">ANIMAL HEALTH OPERATIONS</p>
+                <h1>{selectedReportIds.length === 1 ? reportSections.find((report) => report.id === selectedReportIds[0])?.title : "Animal Health Reports"}</h1>
+                <p>Selected sections: {reportSections.filter((report) => selectedReportIds.includes(report.id)).map((report) => report.title).join(", ")}</p>
+                {selectedReportIds.includes("vaccinations") && <p>Vaccination period: {range.from} to {range.to}</p>}
+              </div>
+              <time>Generated {new Date().toLocaleString()}</time>
+            </header>
+            {reportSections.filter((report) => selectedReportIds.includes(report.id)).map((report) => <ReportSectionView key={`print-${report.id}`} report={report} />)}
+            <footer className="print-report-footer">VacciTrack · Barangay Estefania · Generated {new Date().toLocaleDateString()}</footer>
+          </div>
+        </div>
       )}
 
       {tab === "risk" && (
@@ -380,25 +585,4 @@ function AnimalScheduleList({ title, description, records }: { title: string; de
       <tbody>{records.slice().sort((a, b) => (a.nextDueDate ?? "").localeCompare(b.nextDueDate ?? "")).map((animal) => <tr key={animal.id}><td><strong>{animal.name}</strong><small>{animal.species}</small></td><td>{animal.owner}</td><td>{animal.purok}</td><td>{formatVaccineDate(animal.vaccineDate)}</td><td>{animal.nextDue}</td><td>{animal.status}</td></tr>)}</tbody>
     </table></div>}
   </section>;
-}
-
-function CoverageTable({ title, rows }: { title: string; rows: { label: string; total: number; vaccinated: number; rate: number }[] }) {
-  return <section className="admin-info-card admin-schedule-card">
-    <div className="admin-info-head"><FileText size={16} /><span>{title}</span></div>
-    <div className="admin-table-wrap"><table className="admin-table">
-      <thead><tr><th>Group</th><th>Animals</th><th>Covered</th><th>Coverage</th></tr></thead>
-      <tbody>{rows.length === 0 ? <tr><td colSpan={4} className="admin-table-empty">No data available.</td></tr> : rows.map((row) => <tr key={row.label}><td>{row.label}</td><td>{row.total}</td><td>{row.vaccinated}</td><td>{row.rate}%</td></tr>)}</tbody>
-    </table></div>
-  </section>;
-}
-
-function reportRows(animals: Animal[], from: string, to: string): (string | number)[][] {
-  return [
-    ["Animal", "Species", "Classification", "Owner", "Contact", "Purok", "Vaccination status", "Last vaccinated", "Next due", "Vaccine"],
-    ...animals.map((animal) => [
-      animal.name, animal.species, animal.classification ?? "Pet", animal.owner, animal.contact, animal.purok,
-      animal.status, dateWithinRange(animal.vaccineDate, from, to) ? animal.vaccineDate ?? "" : "",
-      animal.nextDueDate ?? "", animal.vaccineType ?? "",
-    ]),
-  ];
 }
