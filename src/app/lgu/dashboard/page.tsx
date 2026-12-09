@@ -435,7 +435,7 @@ export default async function LguDashboardPage({
           </div>
         </header>
 
-        <div className="page-content admin-page-content">
+        <div className="page-content admin-page-content workspace-page-enter" key={tab}>
 
           {/* ── OVERVIEW ── */}
           {tab === "overview" && (
