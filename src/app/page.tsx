@@ -832,7 +832,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
   const dashboardVaccinationSegments = useMemo(() => {
     const circumference = 2 * Math.PI * 50;
     const categories = [
-      { id: "vaccinated", label: "Up to date", count: dashboardStats.upToDate },
+      { id: "vaccinated", label: "Vaccinated", count: dashboardStats.vaccinated },
       { id: "due-soon", label: "Due soon", count: dashboardStats.dueSoon },
       { id: "expired", label: "Expired vaccination", count: dashboardStats.expired },
       { id: "unvaccinated", label: "Unvaccinated", count: dashboardStats.unvaccinated },
@@ -1429,7 +1429,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
         <div className="page-content workspace-page-enter" key={activeTab}>
           <div className="page-heading"><div><p className="eyebrow">{formatTodayLabel()}</p><h1>{activeTab === "Overview" ? `${getTimeGreeting()}, ${authUser?.fullName.split(" ")[0] ?? "Maria"}.` : activeTab}</h1><p className="heading-sub">{activeTab === "Overview" ? "Here is what needs your attention across the barangay." : "Barangay Estefania animal health operations"}</p></div></div>
 
-          {activeTab === "Overview" && showNotice && <div className="notice"><div className="notice-icon"><Syringe size={19} /></div><div><strong>Vaccination coverage is at {dashboardStats.coverageRate}%</strong><p>Coverage includes animals due soon. {dashboardStats.dueSoon} {dashboardStats.dueSoon === 1 ? "animal is" : "animals are"} due for their next vaccination.</p></div>{isStaff && <button type="button" className="notice-action" onClick={() => selectTab("Planning")}>View plan <ArrowRight size={16} aria-hidden="true" /></button>}<button className="notice-close" aria-label="Dismiss notice" onClick={() => setShowNotice(false)}><X size={16} aria-hidden="true" /></button></div>}
+          {activeTab === "Overview" && showNotice && <div className="notice"><div className="notice-icon"><Syringe size={19} /></div><div><strong>Vaccination coverage is at {dashboardStats.coverageRate}%</strong><p>Coverage counts Vaccinated animals only. Due soon: {dashboardStats.dueSoon}.</p></div>{isStaff && <button type="button" className="notice-action" onClick={() => selectTab("Planning")}>View plan <ArrowRight size={16} aria-hidden="true" /></button>}<button className="notice-close" aria-label="Dismiss notice" onClick={() => setShowNotice(false)}><X size={16} aria-hidden="true" /></button></div>}
 
           {activeTab !== "Overview" && <section className="workspace-panel">
             {activeTab === "Registry" && (isViewer ? <RoleBlocked role={userRole} message="The animal registry is not available for viewer accounts. Viewers can access Overview and Feedback only." /> : <div className="module-content">
@@ -1581,7 +1581,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
             ) : <RoleBlocked role={userRole} message="Reports are only available for staff accounts." />)}
             {activeTab === "Risk" && (isStaff ? <div className="module-content">
               <div className="module-intro">
-                <div><p className="eyebrow">DECISION SUPPORT</p><h2>Risk analysis by purok</h2><p>Compare current vaccinations, expired records, and animals that have never been vaccinated.</p></div>
+                <div><p className="eyebrow">DECISION SUPPORT</p><h2>Risk analysis by purok</h2><p>Compare Vaccinated, Due soon, Expired, and Unvaccinated animals.</p></div>
                 <span className="module-chip"><ShieldCheck size={14} /> 30% maximum at-risk share</span>
               </div>
               <div className="risk-summary-groups" aria-label="Barangay risk summary">
@@ -1589,15 +1589,15 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                   <h3 id="risk-status-heading">Vaccination status</h3>
                   <div className="risk-summary">
                     <article><strong>{riskSummary.total}</strong><span>Animals on record</span></article>
-                    <article className="risk-summary-high"><strong>{riskSummary.vaccinated}</strong><span>Vaccinated within one year</span></article>
-                    <article className="risk-summary-alert"><strong>{riskSummary.expired}</strong><span>Expired vaccinations</span></article>
-                    <article className="risk-summary-alert"><strong>{riskSummary.unvaccinated}</strong><span>Unvaccinated (never vaccinated)</span></article>
+                    <article className="risk-summary-high"><strong>{riskSummary.vaccinated}</strong><span>Vaccinated</span></article>
+                    <article className="risk-summary-alert"><strong>{riskSummary.expired}</strong><span>Expired</span></article>
+                    <article className="risk-summary-alert"><strong>{riskSummary.unvaccinated}</strong><span>Unvaccinated</span></article>
                   </div>
                 </section>
                 <section className="risk-summary-group" aria-labelledby="risk-followup-heading">
                   <h3 id="risk-followup-heading">Follow-up</h3>
                   <div className="risk-summary">
-                    <article><strong>{riskSummary.dueSoon}</strong><span>Due within 30 days</span></article>
+                    <article><strong>{riskSummary.dueSoon}</strong><span>Due soon</span></article>
                     <article><strong>{riskSummary.notScheduled}</strong><span>Without a due date</span></article>
                   </div>
                 </section>
@@ -1632,7 +1632,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                   <div className="risk-count"><strong>{row.atRiskRate}%</strong><small>{row.atRisk} of {row.total} are unvaccinated or expired</small></div>
                   <div className="progress risk-progress" role="progressbar" aria-label={`${row.purok} at-risk share`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={row.atRiskRate}><span style={{ width: `${row.atRiskRate}%` }} /></div>
                   <p className="risk-gap">{row.gapToTarget > 0 ? `Vaccinate ${row.gapToTarget} more animal${row.gapToTarget === 1 ? "" : "s"} to reach the 70% coverage target.` : "At-risk share is within the 30% target."}</p>
-                  <dl className="risk-details"><div><dt>Vaccinated</dt><dd>{row.vaccinated}</dd></div><div><dt>Expired</dt><dd>{row.overdue}</dd></div><div><dt>Unvaccinated (never vaccinated)</dt><dd>{row.unvaccinated}</dd></div><div><dt>Due within 30 days</dt><dd>{row.dueSoon}</dd></div><div><dt>No due date</dt><dd>{row.notScheduled}</dd></div></dl>
+                  <dl className="risk-details"><div><dt>Vaccinated</dt><dd>{row.vaccinated}</dd></div><div><dt>Due soon</dt><dd>{row.dueSoon}</dd></div><div><dt>Expired</dt><dd>{row.overdue}</dd></div><div><dt>Unvaccinated</dt><dd>{row.unvaccinated}</dd></div><div><dt>No due date</dt><dd>{row.notScheduled}</dd></div></dl>
                 </>}
               </article>)}</div>
               {selectedRiskPurok && typeof document !== "undefined" && createPortal(<div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setSelectedRiskPurok(null)}>
@@ -1642,8 +1642,8 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                     <article><strong>{selectedRiskRow.total}</strong><span>Animals on record</span></article>
                     <article className="risk-summary-high"><strong>{selectedRiskRow.vaccinated}</strong><span>Vaccinated</span></article>
                     <article className="risk-summary-high"><strong>{selectedRiskRow.overdue}</strong><span>Expired</span></article>
-                    <article className="risk-summary-alert"><strong>{selectedRiskRow.unvaccinated} ({selectedRiskRow.unvaccinatedRate}%)</strong><span>Unvaccinated (never vaccinated)</span></article>
-                    <article><strong>{selectedRiskRow.dueSoon}</strong><span>Due within 30 days</span></article>
+                    <article className="risk-summary-alert"><strong>{selectedRiskRow.unvaccinated} ({selectedRiskRow.unvaccinatedRate}%)</strong><span>Unvaccinated</span></article>
+                    <article><strong>{selectedRiskRow.dueSoon}</strong><span>Due soon</span></article>
                   </div>}
                   <div className="table-wrap risk-purok-table"><table><thead><tr><th>Animal</th><th>Species / type</th><th>Owner / contact</th><th>Vaccination status</th><th>Vaccine</th><th>Last / next vaccination</th></tr></thead><tbody>{selectedRiskAnimals.map((animal) => <tr key={`purok-${selectedRiskPurok}-${animal.id}`}>
                     <td><strong>{animal.name}</strong></td><td>{animal.species} · {animal.classification ?? "Pet"}</td><td>{animal.owner}<small>{animal.contact || "No contact recorded"}</small></td><td><span className={`status ${statusStyles[animal.status]}`}><i />{animal.status}</span></td><td>{animal.vaccineType || "Not recorded"}</td><td>Last: {formatVaccineDate(animal.vaccineDate)}<small>Next: {animal.nextDue}</small></td>
@@ -1671,7 +1671,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
               <div className="overview-stat-group-heading"><h2 id="overview-status-heading">Vaccination status</h2><p>Current registry by vaccination record</p></div>
               <div className="stat-grid overview-status-grid">
                 <article className="stat-card"><div className="stat-top"><span className="stat-icon blue"><PawPrint size={18} /></span><span className="trend neutral">Total</span></div><p className="stat-number">{dashboardStats.total}</p><p className="stat-label">Animals on record</p><div className="stat-foot">Current registry</div></article>
-                <article className="stat-card"><div className="stat-top"><span className="stat-icon green"><Syringe size={18} /></span><span className="trend up">Up to date</span></div><p className="stat-number">{dashboardStats.vaccinated}</p><p className="stat-label">Vaccinated</p><div className="stat-foot">{dashboardStats.total ? Math.round((dashboardStats.vaccinated / dashboardStats.total) * 100) : 0}% of total registry</div></article>
+                <article className="stat-card"><div className="stat-top"><span className="stat-icon green"><Syringe size={18} /></span><span className="trend up">Vaccinated</span></div><p className="stat-number">{dashboardStats.vaccinated}</p><p className="stat-label">Vaccinated</p><div className="stat-foot">{dashboardStats.total ? Math.round((dashboardStats.vaccinated / dashboardStats.total) * 100) : 0}% of total registry</div></article>
                 <article className="stat-card"><div className="stat-top"><span className="stat-icon red"><Bell size={18} /></span><span className="trend danger">Needs action</span></div><p className="stat-number">{dashboardStats.expired}</p><p className="stat-label">Expired vaccinations</p><div className="stat-foot">Review registry</div></article>
                 <article className="stat-card"><div className="stat-top"><span className="stat-icon red"><ShieldCheck size={18} /></span><span className="trend danger">Needs follow-up</span></div><p className="stat-number">{dashboardStats.unvaccinated}</p><p className="stat-label">Unvaccinated animals</p><div className="stat-foot">{dashboardStats.total ? Math.round((dashboardStats.unvaccinated / dashboardStats.total) * 100) : 0}% of total registry</div></article>
               </div>
@@ -1688,7 +1688,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
             <div className="panel-heading">
               <div>
                 <h2 id="dashboard-vaccination-heading">Vaccination status breakdown</h2>
-                <p>Up-to-date, due soon, expired, and unvaccinated animal records</p>
+                <p>Vaccinated, due soon, expired, and unvaccinated animal records</p>
               </div>
             </div>
             <div className="dashboard-vaccination-content">
@@ -1696,7 +1696,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                 <svg
                   viewBox="0 0 120 120"
                   role="img"
-                  aria-label={`Vaccination status: ${dashboardStats.upToDate} up to date, ${dashboardStats.dueSoon} due soon, ${dashboardStats.expired} expired, and ${dashboardStats.unvaccinated} unvaccinated, out of ${dashboardStats.total} animals on record`}
+                  aria-label={`Vaccination status: ${dashboardStats.vaccinated} vaccinated, ${dashboardStats.dueSoon} due soon, ${dashboardStats.expired} expired, and ${dashboardStats.unvaccinated} unvaccinated, out of ${dashboardStats.total} animals on record`}
                 >
                   <circle className="dashboard-vaccination-track" cx="60" cy="60" r="50" />
                   {dashboardVaccinationSegments.map((segment) => (
@@ -1724,7 +1724,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                     <small>{segment.percent}%</small>
                   </div>
                 ))}
-                <p>Up to date means the next dose is more than 30 days away. Vaccinated totals count up-to-date and due-soon animals together.</p>
+                <p>Coverage counts Vaccinated animals only. Due soon counts are reported separately and do not increase the Vaccinated total.</p>
               </div>
             </div>
           </section>}
@@ -1756,7 +1756,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                   : <div className="purok-list">{dashboardRiskRows.map((row) => (
                     <div className="coverage-row dashboard-risk-row" key={row.purok}>
                       <div className="coverage-meta"><span>{row.purok}</span><strong>{row.atRisk} / {row.total} <em>{row.atRiskRate}%</em></strong></div>
-                      <small className="dashboard-risk-breakdown">Expired: {row.overdue} · Never vaccinated: {row.unvaccinated}</small>
+                      <small className="dashboard-risk-breakdown">Expired: {row.overdue} · Unvaccinated: {row.unvaccinated}</small>
                       <div className="progress"><span style={{ width: `${row.atRiskRate}%` }} /></div>
                     </div>
                   ))}</div>}

@@ -43,8 +43,8 @@ export function buildReportSections({
     { title: "Coverage by vaccine type", rows: buildCoverageBreakdown(animals, (animal) => animal.vaccineType?.trim() || "Not recorded") },
   ].map(({ title, rows }) => ({
     title,
-    headers: ["Group", "Animals", "Vaccinated", "Coverage"],
-    rows: rows.map((row) => [row.label, row.total, row.vaccinated, `${row.rate}%`]),
+    headers: ["Group", "Animals", "Vaccinated", "Due soon", "Coverage"],
+    rows: rows.map((row) => [row.label, row.total, row.vaccinated, row.dueSoon, `${row.rate}%`]),
     emptyMessage: "No coverage data is available.",
   }));
 
@@ -129,8 +129,8 @@ export function buildReportSections({
       tables: [
         {
           title: "Coverage by purok",
-          headers: ["Purok", "Animals", "Vaccinated", "Expired", "Unvaccinated", "Coverage", "Risk level"],
-          rows: riskRows.map((row) => [row.purok, row.total, row.vaccinated, row.overdue, row.unvaccinated, `${row.coverageRate}%`, row.risk]),
+          headers: ["Purok", "Animals", "Vaccinated", "Due soon", "Expired", "Unvaccinated", "Coverage", "Risk level"],
+          rows: riskRows.map((row) => [row.purok, row.total, row.vaccinated, row.dueSoon, row.overdue, row.unvaccinated, `${row.coverageRate}%`, row.risk]),
           emptyMessage: "No purok coverage data is available.",
         },
         {

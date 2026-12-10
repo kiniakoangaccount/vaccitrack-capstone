@@ -79,7 +79,7 @@ export default function UserGuidePage() {
               <dl className="guide-status-list">
                 <div><dt>Unvaccinated</dt><dd>No vaccination history is recorded.</dd></div>
                 <div><dt>Vaccinated</dt><dd>Vaccination history exists and the due date is more than 30 days away, or no due date is recorded.</dd></div>
-                <div><dt>Due soon</dt><dd>The due date is today or within the next 30 days. These animals still count as current for coverage.</dd></div>
+                <div><dt>Due soon</dt><dd>The due date is today or within the next 30 days. These animals are counted separately from Vaccinated animals.</dd></div>
                 <div><dt>Expired</dt><dd>Vaccination history exists, but the due date has passed.</dd></div>
               </dl>
             </div>
@@ -103,9 +103,9 @@ export default function UserGuidePage() {
                 <li><strong>Moderate:</strong> more than 30% and up to 50% at risk.</li>
                 <li><strong>Low:</strong> 30% or less at risk. Puroks with no records show no data.</li>
               </ul>
-              <p>Vaccination coverage uses current animals as the numerator and all animals on record as the denominator. Due-soon animals count as current.</p>
-              <div className="guide-formula">Coverage = Current vaccinated ÷ Animals on record × 100</div>
-              <p>The coverage target is 70%. The “gap to target” estimates how many additional current vaccinations are needed to reach it.</p>
+              <p>Vaccination coverage counts only Vaccinated animals, with all animals on record as the denominator. Due soon animals are reported separately.</p>
+              <div className="guide-formula">Coverage = Vaccinated ÷ Animals on record × 100</div>
+              <p>The coverage target is 70%. The “gap to target” estimates how many additional animals need vaccination to reach it.</p>
             </div>
           </section>
 

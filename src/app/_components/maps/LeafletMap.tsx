@@ -101,7 +101,7 @@ function animalIcon(color: string, species: string, approximate: boolean, size: 
   });
 }
 
-type MapVaccinationCategory = "Vaccinated" | "Expiring soon" | "Expired" | "Unvaccinated";
+type MapVaccinationCategory = "Vaccinated" | "Due soon" | "Expired" | "Unvaccinated";
 const DENSITY_COLORS = [
   "var(--map-density-1)",
   "var(--map-density-2)",
@@ -111,7 +111,7 @@ const DENSITY_COLORS = [
 ] as const;
 type MapView = "Risk heatmap" | "Dogs vs cats" | "Density heatmap" | "Animals";
 const MAP_VIEWS: MapView[] = ["Risk heatmap", "Dogs vs cats", "Density heatmap", "Animals"];
-const VACCINATION_CATEGORIES: MapVaccinationCategory[] = ["Vaccinated", "Expiring soon", "Expired", "Unvaccinated"];
+const VACCINATION_CATEGORIES: MapVaccinationCategory[] = ["Vaccinated", "Due soon", "Expired", "Unvaccinated"];
 // Puroks are stored as center points, so areas are approximated up to this distance from each center.
 const PUROK_AREA_MAX_RADIUS_METERS = 320;
 const SPECIES_MAJORITY: Record<SpeciesMajority, { label: string; color: string; foreground: string }> = {
@@ -132,14 +132,14 @@ const animalMarkerDetails = new WeakMap<L.Marker, { species: string; approximate
 
 function vaccinationCategory(animal: MapAnimal): MapVaccinationCategory {
   if (animal.status === "Expired") return "Expired";
-  if (animal.status === "Due soon") return "Expiring soon";
+  if (animal.status === "Due soon") return "Due soon";
   return animal.status === "Vaccinated" ? "Vaccinated" : "Unvaccinated";
 }
 
 function statusColor(category: MapVaccinationCategory): string {
   switch (category) {
     case "Vaccinated": return "var(--status-vaccinated)";
-    case "Expiring soon": return "var(--status-due)";
+    case "Due soon": return "var(--status-due)";
     case "Expired": return "var(--status-overdue)";
     case "Unvaccinated": return "var(--status-unvaccinated)";
   }
@@ -148,7 +148,7 @@ function statusColor(category: MapVaccinationCategory): string {
 function statusClass(category: MapVaccinationCategory): string {
   switch (category) {
     case "Vaccinated": return "status-good";
-    case "Expiring soon": return "status-warn";
+    case "Due soon": return "status-warn";
     case "Expired": return "status-overdue";
     case "Unvaccinated": return "status-neutral";
   }
@@ -516,7 +516,7 @@ export default function LeafletMap({
         ? `<strong>${escapeHtml(item.purok.name)}</strong><br/>${item.total} animal${item.total === 1 ? "" : "s"}<br/>Dogs: ${item.dogs} · Cats: ${item.cats}`
         : isSpeciesView
         ? `<strong>${escapeHtml(item.purok.name)}</strong><br/>${majority.label}<br/>Dogs: ${item.dogs} · Cats: ${item.cats}`
-        : `<strong>${escapeHtml(item.purok.name)}</strong><br/>${risk} risk · ${riskPercent}% at risk (${bad}/${item.total})<br/>Never vaccinated: ${item.never}<br/>Expired: ${item.expired}<br/>Due soon: ${item.dueSoon}<br/>Current: ${item.current}`;
+        : `<strong>${escapeHtml(item.purok.name)}</strong><br/>${risk} risk · ${riskPercent}% at risk (${bad}/${item.total})<br/>Unvaccinated: ${item.never}<br/>Expired: ${item.expired}<br/>Due soon: ${item.dueSoon}<br/>Vaccinated: ${item.current}`;
       const icon = L.divIcon({
         className: `purok-summary-marker${isDensityView ? " density-marker" : " risk-marker"}`,
         html: `<div class="purok-summary-circle" style="width:${size}px;height:${size}px;background:${fill};color:${foreground}" aria-label="${escapeHtml(markerLabel)}"><span>${item.total === 0 ? "" : displayedCount}</span></div>`,
@@ -608,7 +608,7 @@ export default function LeafletMap({
         {!pickMode && <select aria-label="Filter by vaccination status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
           <option value="All">All statuses</option>
           <option value="Vaccinated">Vaccinated</option>
-          <option value="Expiring soon">Expiring soon</option>
+          <option value="Due soon">Due soon</option>
           <option value="Expired">Expired</option>
           <option value="Unvaccinated">Unvaccinated</option>
         </select>}
@@ -698,7 +698,7 @@ export default function LeafletMap({
               <div><dt>Cats</dt><dd>{selectedPurok.cats}</dd></div>
               <div><dt>Registered</dt><dd>{selectedPurok.total - selectedPurok.strays}</dd></div>
               <div><dt>Not registered (strays)</dt><dd>{selectedPurok.strays}</dd></div>
-              <div><dt>Vaccinated (includes due soon)</dt><dd>{selectedPurok.current + selectedPurok.dueSoon}</dd></div>
+              <div><dt>Vaccinated</dt><dd>{selectedPurok.current}</dd></div>
               <div><dt>Due soon</dt><dd>{selectedPurok.dueSoon}</dd></div>
               <div><dt>Expired</dt><dd>{selectedPurok.expired}</dd></div>
               <div><dt>Unvaccinated</dt><dd>{selectedPurok.never}</dd></div>

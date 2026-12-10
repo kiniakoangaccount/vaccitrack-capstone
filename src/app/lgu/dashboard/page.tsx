@@ -504,7 +504,7 @@ export default async function LguDashboardPage({
                   </div>
                   <div className="admin-coverage-content">
                     <div className="admin-coverage-donut">
-                      <svg viewBox="0 0 120 120" role="img" aria-label={`Vaccination status: ${registryStatusCounts.vaccinated} up to date, ${registryStatusCounts.dueSoon} due soon, ${registryStatusCounts.expired} expired, and ${registryStatusCounts.unvaccinated} unvaccinated out of ${stats.animals} animals on record`}>
+                      <svg viewBox="0 0 120 120" role="img" aria-label={`Vaccination status: ${registryStatusCounts.vaccinated} vaccinated, ${registryStatusCounts.dueSoon} due soon, ${registryStatusCounts.expired} expired, and ${registryStatusCounts.unvaccinated} unvaccinated out of ${stats.animals} animals on record`}>
                         <circle className="admin-coverage-track" cx="60" cy="60" r="50" />
                         {registryStatusSegments.map((segment) => (
                           <circle
@@ -525,7 +525,7 @@ export default async function LguDashboardPage({
                     <div className="admin-coverage-legend">
                       <div className="admin-coverage-legend-row">
                         <span className="admin-coverage-dot vaccinated" aria-hidden="true" />
-                        <span>Up to date</span>
+                        <span>Vaccinated</span>
                         <strong>{registryStatusCounts.vaccinated}</strong>
                       </div>
                       <div className="admin-coverage-legend-row">
@@ -543,7 +543,7 @@ export default async function LguDashboardPage({
                         <span>Unvaccinated</span>
                         <strong>{registryStatusCounts.unvaccinated}</strong>
                       </div>
-                      <p>Vaccinated totals in risk analysis and reports count up-to-date and due-soon animals together: {registryStatusCounts.vaccinated + registryStatusCounts.dueSoon}.</p>
+                      <p>Coverage counts Vaccinated animals only. Due soon is shown as a separate status.</p>
                     </div>
                   </div>
                 </section>

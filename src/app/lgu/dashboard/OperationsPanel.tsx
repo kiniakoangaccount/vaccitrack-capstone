@@ -252,9 +252,9 @@ export default function OperationsPanel({
           <Heading eyebrow="VACCINATION FOLLOW-UP" title="Vaccination planning" description="Prioritize overdue and upcoming vaccinations across all puroks." />
           <div className="admin-stat-grid">
             <Stat icon={<PawPrint size={17} />} label="Animals in registry" value={statusSummary.total} />
-            <Stat icon={<Syringe size={17} />} label="Due within 30 days" value={statusSummary.dueSoon} />
+            <Stat icon={<Syringe size={17} />} label="Due soon" value={statusSummary.dueSoon} />
             <Stat icon={<Activity size={17} />} label="Expired vaccinations" value={statusSummary.expired} />
-            <Stat icon={<ShieldCheck size={17} />} label="Never vaccinated" value={statusSummary.unvaccinated} />
+            <Stat icon={<ShieldCheck size={17} />} label="Unvaccinated" value={statusSummary.unvaccinated} />
           </div>
           <AnimalScheduleList title="Needs immediate action" description="Vaccinations already past their due date." records={animals.filter((animal) => animal.status === "Expired")} />
           <AnimalScheduleList title="Due within 90 days" description="Use this list to plan the next barangay vaccination drive." records={animals.filter((animal) => animal.nextDueDate && animal.nextDueDate >= todayLocalIso() && daysBetween(todayLocalIso(), animal.nextDueDate) <= 90)} />
@@ -340,11 +340,11 @@ export default function OperationsPanel({
             <Stat icon={<PawPrint size={17} />} label="Animals on record" value={statusSummary.total} />
             <Stat icon={<Syringe size={17} />} label="Vaccinated" value={statusSummary.vaccinated} />
             <Stat icon={<Activity size={17} />} label="Expired" value={statusSummary.expired} />
-            <Stat icon={<ShieldCheck size={17} />} label="Never vaccinated" value={statusSummary.unvaccinated} />
+            <Stat icon={<ShieldCheck size={17} />} label="Unvaccinated" value={statusSummary.unvaccinated} />
           </div>
           <div className="admin-table-wrap"><table className="admin-table">
-            <thead><tr><th>Purok</th><th>Animals</th><th>Vaccinated</th><th>Unvaccinated</th><th>Expired</th><th>At risk</th><th>Risk level</th><th>To 70% target</th></tr></thead>
-            <tbody>{riskRows.map((row) => <tr key={row.purok}><td><strong>{row.purok}</strong></td><td>{row.total}</td><td>{row.vaccinated} ({row.coverageRate}%)</td><td>{row.unvaccinated}</td><td>{row.overdue}</td><td>{row.atRisk} ({row.atRiskRate}%)</td><td>{row.risk}</td><td>{row.gapToTarget}</td></tr>)}</tbody>
+            <thead><tr><th>Purok</th><th>Animals</th><th>Vaccinated</th><th>Due soon</th><th>Expired</th><th>Unvaccinated</th><th>Coverage</th><th>At risk</th><th>Risk level</th><th>To 70% target</th></tr></thead>
+            <tbody>{riskRows.map((row) => <tr key={row.purok}><td><strong>{row.purok}</strong></td><td>{row.total}</td><td>{row.vaccinated}</td><td>{row.dueSoon}</td><td>{row.overdue}</td><td>{row.unvaccinated}</td><td>{row.coverageRate}%</td><td>{row.atRisk} ({row.atRiskRate}%)</td><td>{row.risk}</td><td>{row.gapToTarget}</td></tr>)}</tbody>
           </table></div>
           <p className="admin-muted">At-risk share is unvaccinated plus expired records divided by animals on record. Moderate risk is above 30%; high risk is above 50%.</p>
         </>

@@ -600,7 +600,7 @@ export async function GET(request: Request) {
         const result = await insertInAppNotification(db, {
           user_id: staff.id,
           title: "Vaccination schedule update",
-          message: `${dueCount} animal${dueCount === 1 ? " is" : "s are"} due within 30 days; ${expiredCount} vaccination${expiredCount === 1 ? " is" : "s are"} expired. ${staff.role === "viewer" ? "Ask a staff member to review the schedule." : "Open Vaccination Planning to review."}`,
+          message: `${dueCount} animal${dueCount === 1 ? " is" : "s are"} Due soon; ${expiredCount} animal${expiredCount === 1 ? " has an" : "s have"} Expired vaccination status. ${staff.role === "viewer" ? "Ask a staff member to review the schedule." : "Open Vaccination Planning to review."}`,
           type: expiredCount > 0 ? "danger" : "warning",
           dedupe_key: `staff-vaccination-summary:${todayDate}:${staff.id}`,
         });

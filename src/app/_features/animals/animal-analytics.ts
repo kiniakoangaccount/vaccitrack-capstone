@@ -87,10 +87,6 @@ export function hasVaccinationHistory(animal: Pick<Animal, "vaccinated" | "vacci
   return animal.vaccinated || Boolean(animal.vaccineDate);
 }
 
-export function isCurrentVaccinated(animal: Pick<Animal, "vaccinated" | "vaccineDate" | "status">): boolean {
-  return hasVaccinationHistory(animal) && (animal.status === "Vaccinated" || animal.status === "Due soon");
-}
-
 export function isExpiredVaccination(animal: Pick<Animal, "vaccinated" | "vaccineDate" | "status">): boolean {
   return hasVaccinationHistory(animal) && animal.status === "Expired";
 }
@@ -101,12 +97,9 @@ export function isRegisteredAnimal(animal: Pick<Animal, "classification">): bool
   return (animal.classification ?? "Pet") !== "Stray";
 }
 
-// Keep strict vaccination counts separate from coverage: due-soon animals are
-// current for coverage, but are not counted as strictly vaccinated.
 export function summarizeVaccinationStatus(animals: Pick<Animal, "vaccinated" | "vaccineDate" | "status">[]) {
   const total = animals.length;
   const vaccinated = animals.filter((animal) => animal.status === "Vaccinated").length;
-  const protectedCount = animals.filter(isCurrentVaccinated).length;
   const dueSoon = animals.filter((animal) => animal.status === "Due soon").length;
   return {
     total,
@@ -115,7 +108,7 @@ export function summarizeVaccinationStatus(animals: Pick<Animal, "vaccinated" | 
     dueSoon,
     expired: animals.filter(isExpiredVaccination).length,
     unvaccinated: animals.filter((animal) => !hasVaccinationHistory(animal)).length,
-    coverageRate: total ? Math.round((protectedCount / total) * 100) : 0,
+    coverageRate: total ? Math.round((vaccinated / total) * 100) : 0,
   };
 }
 
@@ -149,22 +142,23 @@ export function ageGroupLabel(ageMonths?: number): string {
 
 export function summarizeReportDimension(animals: Animal[], keyFn: (animal: Animal) => string) {
   return buildCoverageBreakdown(animals, keyFn)
-    .map((row) => ({ label: row.label, count: row.total, vaccinated: row.vaccinated, rate: row.rate }));
+    .map((row) => ({ label: row.label, count: row.total, vaccinated: row.vaccinated, dueSoon: row.dueSoon, rate: row.rate }));
 }
 
 export function buildCoverageBreakdown(animals: Animal[], keyFn: (animal: Animal) => string, order?: string[]) {
-  const totals = new Map<string, { total: number; vaccinated: number }>();
+  const totals = new Map<string, { total: number; vaccinated: number; dueSoon: number }>();
   for (const animal of animals) {
     const key = keyFn(animal);
-    const entry = totals.get(key) ?? { total: 0, vaccinated: 0 };
+    const entry = totals.get(key) ?? { total: 0, vaccinated: 0, dueSoon: 0 };
     entry.total += 1;
-    if (isCurrentVaccinated(animal)) entry.vaccinated += 1;
+    if (animal.status === "Vaccinated") entry.vaccinated += 1;
+    if (animal.status === "Due soon") entry.dueSoon += 1;
     totals.set(key, entry);
   }
   const keys = order ? order.filter((key) => totals.has(key)) : Array.from(totals.keys()).sort();
   return keys.map((key) => {
-    const { total, vaccinated } = totals.get(key)!;
-    return { label: key, total, vaccinated, rate: total ? Math.round((vaccinated / total) * 100) : 0 };
+    const { total, vaccinated, dueSoon } = totals.get(key)!;
+    return { label: key, total, vaccinated, dueSoon, rate: total ? Math.round((vaccinated / total) * 100) : 0 };
   });
 }
 
@@ -172,7 +166,7 @@ export function buildPurokRiskRows(animals: Animal[], purokNames: string[]) {
   return purokNames.map((purokName) => {
     const records = animals.filter((animal) => animal.purok === purokName);
     const unvaccinated = records.filter((animal) => !hasVaccinationHistory(animal)).length;
-    const vaccinated = records.filter(isCurrentVaccinated).length;
+    const vaccinated = records.filter((animal) => animal.status === "Vaccinated").length;
     const dueSoon = records.filter((animal) => animal.status === "Due soon").length;
     const overdue = records.filter(isExpiredVaccination).length;
     const atRisk = unvaccinated + overdue;
