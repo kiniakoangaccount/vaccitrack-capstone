@@ -338,7 +338,7 @@ export default function OperationsPanel({
           <Heading eyebrow="DECISION SUPPORT" title="Risk analysis by purok" description="Compare current coverage, unvaccinated animals, and overdue records." />
           <div className="admin-stat-grid">
             <Stat icon={<PawPrint size={17} />} label="Animals on record" value={statusSummary.total} />
-            <Stat icon={<Syringe size={17} />} label="Vaccinated (includes due soon)" value={statusSummary.vaccinated} />
+            <Stat icon={<Syringe size={17} />} label="Vaccinated" value={statusSummary.vaccinated} />
             <Stat icon={<Activity size={17} />} label="Expired" value={statusSummary.expired} />
             <Stat icon={<ShieldCheck size={17} />} label="Never vaccinated" value={statusSummary.unvaccinated} />
           </div>

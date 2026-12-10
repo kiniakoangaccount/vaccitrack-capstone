@@ -101,21 +101,21 @@ export function isRegisteredAnimal(animal: Pick<Animal, "classification">): bool
   return (animal.classification ?? "Pet") !== "Stray";
 }
 
-// The one definition of every vaccination total shown on the dashboard, risk
-// analysis, and reports. "Vaccinated" counts all current vaccinations, so it
-// already includes due-soon animals; `upToDate` is the part that is not due soon.
+// Keep strict vaccination counts separate from coverage: due-soon animals are
+// current for coverage, but are not counted as strictly vaccinated.
 export function summarizeVaccinationStatus(animals: Pick<Animal, "vaccinated" | "vaccineDate" | "status">[]) {
   const total = animals.length;
-  const vaccinated = animals.filter(isCurrentVaccinated).length;
+  const vaccinated = animals.filter((animal) => animal.status === "Vaccinated").length;
+  const protectedCount = animals.filter(isCurrentVaccinated).length;
   const dueSoon = animals.filter((animal) => animal.status === "Due soon").length;
   return {
     total,
     vaccinated,
-    upToDate: vaccinated - dueSoon,
+    upToDate: vaccinated,
     dueSoon,
     expired: animals.filter(isExpiredVaccination).length,
     unvaccinated: animals.filter((animal) => !hasVaccinationHistory(animal)).length,
-    coverageRate: total ? Math.round((vaccinated / total) * 100) : 0,
+    coverageRate: total ? Math.round((protectedCount / total) * 100) : 0,
   };
 }
 
