@@ -1475,14 +1475,6 @@ form input[type="radio"] { accent-color: var(--green); }
 
 .status-neutral { color: #69747c; background: #edf0f2; }
 
-.map-legend { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 16px; align-items: center; margin-top: 12px; color: #52645a; font-size: 14px; }
-.map-legend span { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
-.map-status-dot { width: 10px; height: 10px; flex: 0 0 10px; border-radius: 50%; }
-.map-status-dot.vaccinated { background: #2f8065; }
-.map-status-dot.expiring { background: #f2c94c; }
-.map-status-dot.overdue { background: #f28c28; }
-.map-status-dot.unvaccinated { background: #d64545; }
-
 .auth-card-register { width: min(100%, 480px); }
 .auth-card-register > .heading-sub { margin-top: 8px; line-height: 1.55; }
 .auth-form .terms-intro { margin: 0; text-align: center; }
@@ -1525,7 +1517,6 @@ form input[type="radio"] { accent-color: var(--green); }
   .leaflet-purok-list { grid-template-columns: 1fr; max-height: 150px; padding: 0 10px 8px; }
   .leaflet-toggle { min-width: 0; min-height: 42px; padding: 6px 4px; font-size: 13px; line-height: 1.2; }
   .leaflet-map-note { font-size: 13px !important; line-height: 1.4; }
-  .map-legend { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 12px; font-size: 13px; }
   .map-picker-hint { align-items: stretch; flex-direction: column; }
   .map-picker-field .leaflet-map-wrap { height: 300px; min-height: 300px; }
   .modal-backdrop { align-items: flex-start; overflow-y: auto; padding: max(12px, env(safe-area-inset-top)) 10px max(12px, env(safe-area-inset-bottom)); }
@@ -1538,7 +1529,6 @@ form input[type="radio"] { accent-color: var(--green); }
   .leaflet-map-wrap { min-height: 410px; }
   .leaflet-map-toolbar { gap: 6px; padding: 7px; }
   .leaflet-map-toolbar select { font-size: 13px; }
-  .map-legend { gap: 8px; font-size: 12px; }
   .topbar-left .crumb { max-width: 120px; }
 }
 
@@ -1985,10 +1975,6 @@ form input[type="radio"] { accent-color: var(--green); }
 .legend-dot.warn { background: var(--status-due); }
 .legend-dot.overdue { background: var(--status-overdue); }
 .legend-dot.empty, .audit-dot.neutral { background: var(--status-unvaccinated); }
-.map-status-dot.vaccinated { background: var(--status-vaccinated); }
-.map-status-dot.expiring { background: var(--status-due); }
-.map-status-dot.overdue { background: var(--status-overdue); }
-.map-status-dot.unvaccinated { background: var(--status-unvaccinated); }
 .admin-coverage-dot.vaccinated, .admin-coverage-ring.vaccinated,
 .dashboard-vaccination-segment.vaccinated, .dashboard-vaccination-dot.vaccinated { background: var(--status-vaccinated); stroke: var(--status-vaccinated); }
 .admin-coverage-dot.due-soon, .admin-coverage-ring.due-soon,
