@@ -83,17 +83,18 @@ export default async function LguDashboardPage({
     lguPictureUrl = lguPictureResult.url ?? null;
   }
 
-  // ── Live stats (always fetched) ───────────────────────────
-  const [totalAnimals, vaccAnimals, pendingUsers, totalUsers, feedbackNew, animalStatusRows] = supaCfg
+  // ── Live stats (always fetched for sidebar badges) ─────────
+  const [totalAnimals, pendingUsers, totalUsers, feedbackNew, animalStatusRows] = supaCfg
     ? await Promise.all([
         db!.from("animals").select("id", { count: "exact", head: true }),
-        db!.from("animals").select("id", { count: "exact", head: true }).eq("vaccinated", true),
         db!.from("profiles").select("id", { count: "exact", head: true }).eq("status", "pending").neq("role", "client"),
         db!.from("profiles").select("id", { count: "exact", head: true }),
         db!.from("feedback").select("id", { count: "exact", head: true }).eq("status", "New"),
-        db!.from("animals").select("vaccinated, vaccine_date, next_due_date"),
+        tab === "overview"
+          ? db!.from("animals").select("vaccinated, vaccine_date, next_due_date")
+          : Promise.resolve({ data: null }),
       ])
-    : [null, null, null, null, null, null];
+    : [null, null, null, null, null];
 
   const statusRows = ((animalStatusRows?.data ?? []) as {
     vaccinated: boolean;
@@ -121,7 +122,6 @@ export default async function LguDashboardPage({
 
   const stats = {
     animals: totalAnimals?.count ?? 0,
-    vaccinated: vaccAnimals?.count ?? 0,
     pending: pendingUsers?.count ?? 0,
     users: totalUsers?.count ?? 0,
     feedback: feedbackNew?.count ?? 0,
@@ -455,22 +455,22 @@ export default async function LguDashboardPage({
               )}
 
               <div className="admin-stat-grid">
-                <Link href="/lgu/dashboard?tab=users" className="admin-stat-card admin-stat-hoverable admin-stat-link">
+                <Link href="/lgu/dashboard?tab=users" prefetch={false} className="admin-stat-card admin-stat-hoverable admin-stat-link">
                   <span className="admin-stat-icon blue"><Users size={17} /></span>
                   <p className="admin-stat-number">{supaCfg ? stats.users : "—"}</p>
                   <p className="admin-stat-label">Registered users</p>
                 </Link>
-                <Link href="/lgu/dashboard?tab=registry" className="admin-stat-card admin-stat-hoverable admin-stat-link">
+                <Link href="/lgu/dashboard?tab=registry" prefetch={false} className="admin-stat-card admin-stat-hoverable admin-stat-link">
                   <span className="admin-stat-icon green"><PawPrint size={17} /></span>
                   <p className="admin-stat-number">{supaCfg ? stats.animals : "—"}</p>
                   <p className="admin-stat-label">Animal records</p>
                 </Link>
-                <Link href="/lgu/dashboard?tab=pending" className="admin-stat-card admin-stat-hoverable admin-stat-link">
+                <Link href="/lgu/dashboard?tab=pending" prefetch={false} className="admin-stat-card admin-stat-hoverable admin-stat-link">
                   <span className="admin-stat-icon amber"><Clock size={17} /></span>
                   <p className="admin-stat-number">{supaCfg ? stats.pending : "—"}</p>
                   <p className="admin-stat-label">Pending account approvals</p>
                 </Link>
-                <Link href="/lgu/dashboard?tab=feedback" className="admin-stat-card admin-stat-hoverable admin-stat-link">
+                <Link href="/lgu/dashboard?tab=feedback" prefetch={false} className="admin-stat-card admin-stat-hoverable admin-stat-link">
                   <span className="admin-stat-icon red"><MessageSquare size={17} /></span>
                   <p className="admin-stat-number">{supaCfg ? stats.feedback : "—"}</p>
                   <p className="admin-stat-label">New feedback items</p>
@@ -485,7 +485,7 @@ export default async function LguDashboardPage({
                       <h2 id="admin-coverage-title">Recorded vaccination status</h2>
                       <p>Breakdown of every animal on record by vaccination status.</p>
                     </div>
-                    <Link href="/lgu/dashboard?tab=registry" className="admin-link">View registry <span>→</span></Link>
+                    <Link href="/lgu/dashboard?tab=registry" prefetch={false} className="admin-link">View registry <span>→</span></Link>
                   </div>
                   <div className="admin-coverage-content">
                     <div className="admin-coverage-donut">
@@ -535,7 +535,7 @@ export default async function LguDashboardPage({
               )}
 
               <div className="admin-quick-grid">
-                <Link href="/lgu/dashboard?tab=pending" className="admin-quick-card admin-quick-warn">
+                <Link href="/lgu/dashboard?tab=pending" prefetch={false} className="admin-quick-card admin-quick-warn">
                   <Clock size={20} />
                   <div>
                     <strong>Pending account approvals</strong>
@@ -543,7 +543,7 @@ export default async function LguDashboardPage({
                   </div>
                   <span>Review →</span>
                 </Link>
-                <Link href="/lgu/dashboard?tab=feedback" className="admin-quick-card admin-quick-blue">
+                <Link href="/lgu/dashboard?tab=feedback" prefetch={false} className="admin-quick-card admin-quick-blue">
                   <MessageSquare size={20} />
                   <div>
                     <strong>Unread feedback</strong>
@@ -551,7 +551,7 @@ export default async function LguDashboardPage({
                   </div>
                   <span>View →</span>
                 </Link>
-                <Link href="/lgu/dashboard?tab=audit" className="admin-quick-card admin-quick-green">
+                <Link href="/lgu/dashboard?tab=audit" prefetch={false} className="admin-quick-card admin-quick-green">
                   <ShieldCheck size={20} />
                   <div>
                     <strong>Audit log</strong>
@@ -565,12 +565,12 @@ export default async function LguDashboardPage({
                 <div className="admin-info-card">
                   <div className="admin-info-head"><ShieldCheck size={16} /><span>Recent activity</span></div>
                   <p className="admin-muted">The audit log shows every create, update, delete, and SMS operation across the system.</p>
-                  <Link href="/lgu/dashboard?tab=audit" className="admin-link">View audit log <span>→</span></Link>
+                  <Link href="/lgu/dashboard?tab=audit" prefetch={false} className="admin-link">View audit log <span>→</span></Link>
                 </div>
                 <div className="admin-info-card">
                   <div className="admin-info-head"><MessageSquare size={16} /><span>SMS messaging</span></div>
                   <p className="admin-muted">Send a custom message to one active client or clients with vaccinations due in 7 days.</p>
-                  <Link href="/lgu/dashboard?tab=sms" className="admin-link">Open SMS messaging <span>→</span></Link>
+                  <Link href="/lgu/dashboard?tab=sms" prefetch={false} className="admin-link">Open SMS messaging <span>→</span></Link>
                 </div>
               </div>
               <div className="admin-info-panel">

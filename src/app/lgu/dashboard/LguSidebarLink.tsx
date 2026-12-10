@@ -9,6 +9,7 @@ export default function LguSidebarLink(props: ComponentProps<typeof Link>) {
   return (
     <Link
       {...linkProps}
+      prefetch={false}
       onClick={(event) => {
         onClick?.(event);
         const navToggle = document.getElementById("admin-nav-toggle");
