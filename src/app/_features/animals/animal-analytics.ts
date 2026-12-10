@@ -95,6 +95,45 @@ export function isExpiredVaccination(animal: Pick<Animal, "vaccinated" | "vaccin
   return hasVaccinationHistory(animal) && animal.status === "Expired";
 }
 
+// An animal with an owner on record is registered; a stray is recorded by the
+// barangay but not registered to anyone.
+export function isRegisteredAnimal(animal: Pick<Animal, "classification">): boolean {
+  return (animal.classification ?? "Pet") !== "Stray";
+}
+
+// The one definition of every vaccination total shown on the dashboard, risk
+// analysis, and reports. "Vaccinated" counts all current vaccinations, so it
+// already includes due-soon animals; `upToDate` is the part that is not due soon.
+export function summarizeVaccinationStatus(animals: Pick<Animal, "vaccinated" | "vaccineDate" | "status">[]) {
+  const total = animals.length;
+  const vaccinated = animals.filter(isCurrentVaccinated).length;
+  const dueSoon = animals.filter((animal) => animal.status === "Due soon").length;
+  return {
+    total,
+    vaccinated,
+    upToDate: vaccinated - dueSoon,
+    dueSoon,
+    expired: animals.filter(isExpiredVaccination).length,
+    unvaccinated: animals.filter((animal) => !hasVaccinationHistory(animal)).length,
+    coverageRate: total ? Math.round((vaccinated / total) * 100) : 0,
+  };
+}
+
+export function buildLocationRows(animals: Animal[]) {
+  const rows = new Map<string, { location: string; dogs: number; cats: number; registered: number; notRegistered: number; total: number }>();
+  for (const animal of animals) {
+    const location = animal.purok?.trim() || "Unassigned";
+    const row = rows.get(location) ?? { location, dogs: 0, cats: 0, registered: 0, notRegistered: 0, total: 0 };
+    if (animal.species === "Dog") row.dogs += 1;
+    else row.cats += 1;
+    if (isRegisteredAnimal(animal)) row.registered += 1;
+    else row.notRegistered += 1;
+    row.total += 1;
+    rows.set(location, row);
+  }
+  return Array.from(rows.values()).sort((a, b) => a.location.localeCompare(b.location));
+}
+
 export const AGE_GROUP_ORDER = ["Under 1 year", "1–3 years", "3–7 years", "7+ years", "Unknown"];
 
 export const BREED_OPTIONS = [...DOG_BREEDS.map((name) => ({ name, species: "Dog" })), ...CAT_BREEDS.map((name) => ({ name, species: "Cat" }))]

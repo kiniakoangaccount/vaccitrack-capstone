@@ -66,24 +66,20 @@ import SkeletonBlock from "@/app/_components/shared/Skeleton";
 import WorkspaceLoadingScreen from "@/app/_components/shared/WorkspaceLoadingScreen";
 import { loadAnimalRecords, loadRiskPurokNames } from "@/app/_features/workspace/workspace-data";
 import {
-  ageGroupLabel,
-  AGE_GROUP_ORDER,
   BREED_OPTIONS,
-  buildCoverageBreakdown,
   buildPurokRiskRows,
   firstVaccineFor,
   formatDueDate,
   formatVaccineDate,
-  hasVaccinationHistory,
-  isCurrentVaccinated,
-  isExpiredVaccination,
   getAnimalOwnerOptions,
   groupAnimalsByOwner,
   matchesAnimalFilters,
   statusStyles,
+  summarizeVaccinationStatus,
 } from "@/app/_features/animals/animal-analytics";
 import { ReportExportMenu, ReportSectionView } from "@/app/_components/workspace/VaccinationReportComponents";
-import type { Animal, AnimalFilters, ReportData, ReportId, UserNotification } from "@/app/_features/workspace/workspace-types";
+import { buildReportSections, isDateInRange } from "@/app/_features/reports/report-sections";
+import type { Animal, AnimalFilters, ReportId, UserNotification } from "@/app/_features/workspace/workspace-types";
 
 const POUND_STATUSES: PoundStatus[] = ["Under Observation", "Up for Adoption", "Reclaimed"];
 
@@ -201,6 +197,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
   const [riskLevelFilter, setRiskLevelFilter] = useState<"All" | "HIGH" | "MODERATE" | "LOW" | "NO DATA">("All");
   const [vaccinationHistory, setVaccinationHistory] = useState<VaccinationHistoryRow[]>([]);
   const [isLive, setIsLive] = useState(false);
+  const [usingSampleData, setUsingSampleData] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [loadError, setLoadError] = useState("");
@@ -366,7 +363,20 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
     const supabase = createClient();
     if (!supabase) {
       queueMicrotask(() => setAuthChecked(true));
-      return;
+      // Local development only: a deployment with missing Supabase settings
+      // must never show made-up records as if they were real.
+      if (process.env.NODE_ENV !== "development") return;
+      let active = true;
+      void import("@/app/_features/workspace/sample-data").then(({ buildSampleWorkspace }) => {
+        if (!active) return;
+        const sample = buildSampleWorkspace();
+        setAnimalRecords(sample.animals);
+        setAppointments(sample.appointments);
+        setFeedbackItems(sample.feedback);
+        setTeamMembers(sample.team);
+        setUsingSampleData(true);
+      });
+      return () => { active = false; };
     }
 
     let justAttemptedSignIn = false;
@@ -726,8 +736,8 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
 
   async function queueReminders() {
     setBulkSentState(false);
-    const eligibleIds = reportAnimals
-      .filter((animal) => (animal.status === "Due soon" || animal.status === "Expired") && typeof animal.id === "number")
+    const eligibleIds = reminderAnimals
+      .filter((animal) => typeof animal.id === "number")
       .map((animal) => animal.id as number);
     const result = await queueVaccinationReminders(eligibleIds, bulkMessage);
     if (result.error) {
@@ -742,7 +752,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
       setBulkSentState(false);
       return;
     }
-    const eligibleCount = reportAnimals.filter((animal) => (animal.status === "Due soon" || animal.status === "Expired") && animal.contact).length;
+    const eligibleCount = reminderAnimals.filter((animal) => animal.contact).length;
     setConfirmDialog({
       title: "Send bulk reminder",
       message: `Send this reminder to ${eligibleCount} contact${eligibleCount === 1 ? "" : "s"}? This cannot be undone.`,
@@ -817,32 +827,26 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
   const registryPageSafe = Math.min(registryPage, registryPageCount - 1);
   const pagedRegistryOwnerGroups = registryOwnerGroups.slice(registryPageSafe * REGISTRY_PAGE_SIZE, (registryPageSafe + 1) * REGISTRY_PAGE_SIZE);
 
-  const dashboardStats = useMemo(() => ({
-    registered: animalRecords.length,
-    vaccinated: animalRecords.filter((animal) => animal.status === "Vaccinated").length,
-    unvaccinated: animalRecords.filter((animal) => !hasVaccinationHistory(animal)).length,
-    dueSoon: animalRecords.filter((animal) => animal.status === "Due soon").length,
-    overdue: animalRecords.filter(isExpiredVaccination).length,
-  }), [animalRecords]);
+  const dashboardStats = useMemo(() => summarizeVaccinationStatus(animalRecords), [animalRecords]);
   const dashboardVaccinationSegments = useMemo(() => {
     const circumference = 2 * Math.PI * 50;
     const categories = [
-      { id: "vaccinated", label: "Vaccinated", count: dashboardStats.vaccinated },
+      { id: "vaccinated", label: "Up to date", count: dashboardStats.upToDate },
       { id: "due-soon", label: "Due soon", count: dashboardStats.dueSoon },
-      { id: "expired", label: "Expired vaccination", count: dashboardStats.overdue },
+      { id: "expired", label: "Expired vaccination", count: dashboardStats.expired },
       { id: "unvaccinated", label: "Unvaccinated", count: dashboardStats.unvaccinated },
     ];
     let offset = 0;
     return categories.map((category) => {
-      const length = dashboardStats.registered > 0
-        ? (category.count / dashboardStats.registered) * circumference
+      const length = dashboardStats.total > 0
+        ? (category.count / dashboardStats.total) * circumference
         : 0;
       const segment = {
         ...category,
         dashArray: `${length} ${circumference - length}`,
         dashOffset: -offset,
-        percent: dashboardStats.registered
-          ? Math.round((category.count / dashboardStats.registered) * 100)
+        percent: dashboardStats.total
+          ? Math.round((category.count / dashboardStats.total) * 100)
           : 0,
       };
       offset += length;
@@ -863,15 +867,11 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
   const selectedRiskAnimals = selectedRiskPurok ? animalRecords.filter((animal) => animal.purok === selectedRiskPurok) : [];
 
   const riskSummary = useMemo(() => ({
-    totalAnimals: animalRecords.length,
-    vaccinated: animalRecords.filter(isCurrentVaccinated).length,
-    unvaccinated: animalRecords.filter((animal) => !hasVaccinationHistory(animal)).length,
-    overdue: animalRecords.filter(isExpiredVaccination).length,
-    dueSoon: animalRecords.filter((animal) => animal.status === "Due soon").length,
+    ...dashboardStats,
     notScheduled: animalRecords.filter((animal) => !animal.nextDueDate).length,
     aboveRiskTarget: riskRows.filter((row) => row.total > 0 && row.atRisk * 10 > row.total * 3).length,
     highRiskPuroks: riskRows.filter((row) => row.risk === "HIGH").length,
-  }), [animalRecords, riskRows]);
+  }), [animalRecords, dashboardStats, riskRows]);
 
   const vaccineOptions = useMemo(() => {
     const extra = customVaccines.filter((custom) => !VACCINE_DATA.some((vaccine) => vaccine.name.toLowerCase() === custom.name.toLowerCase()));
@@ -880,11 +880,10 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
 
   const filteredReportAnimals = useMemo(() => animalRecords.filter((animal) => matchesAnimalFilters(animal, reportFilters)), [animalRecords, reportFilters]);
 
-  const { from: reportFrom, to: reportTo } = reportRange;
-  const reportAnimals = reportTo < reportFrom ? [] : filteredReportAnimals.filter((animal) => {
-    if (!animal.nextDueDate) return true;
-    return animal.nextDueDate >= reportFrom && animal.nextDueDate <= reportTo;
-  });
+  // Bulk reminders go only to animals whose next dose falls in the report period.
+  const reminderAnimals = filteredReportAnimals.filter((animal) => (
+    (animal.status === "Due soon" || animal.status === "Expired") && isDateInRange(animal.nextDueDate, reportRange)
+  ));
 
   const reportPurokNames = useMemo(() => {
     const locations = Array.from(new Set([...riskPurokNames, ...filteredReportAnimals.map((animal) => animal.purok?.trim() || "Unassigned")]));
@@ -892,20 +891,6 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
       ? locations
       : locations.filter((location) => location.toLocaleLowerCase().includes(reportFilters.location.toLocaleLowerCase()));
   }, [riskPurokNames, filteredReportAnimals, reportFilters.location]);
-  const reportRiskRows = useMemo(() => buildPurokRiskRows(filteredReportAnimals, reportPurokNames), [filteredReportAnimals, reportPurokNames]);
-
-  const reportSummary = {
-    total: reportAnimals.length,
-    vaccinated: reportAnimals.filter(isCurrentVaccinated).length,
-    unvaccinated: reportAnimals.filter((animal) => !hasVaccinationHistory(animal)).length,
-    expired: reportAnimals.filter(isExpiredVaccination).length,
-    impounded: reportAnimals.filter((animal) => animal.impoundArea).length,
-  };
-
-  const coverageByBreed = buildCoverageBreakdown(reportAnimals, (animal) => animal.breed?.trim() || "Unspecified");
-  const coverageByAgeGroup = buildCoverageBreakdown(reportAnimals, (animal) => ageGroupLabel(animal.age), AGE_GROUP_ORDER);
-  const coverageByVaccine = buildCoverageBreakdown(reportAnimals, (animal) => animal.vaccineType?.trim() || "Not recorded");
-
   const strayAnimals = useMemo(() => {
     const normalized = poundQuery.trim().toLowerCase();
     return animalRecords.filter((animal) => {
@@ -916,144 +901,10 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
     });
   }, [animalRecords, poundQuery, poundStatusFilter]);
 
-  const allStrayAnimals = useMemo(
-    () => filteredReportAnimals.filter((animal) => (animal.classification ?? "Pet") === "Stray"),
-    [filteredReportAnimals],
+  const reportSections = useMemo(
+    () => buildReportSections({ animals: filteredReportAnimals, purokNames: reportPurokNames, range: reportRange }),
+    [filteredReportAnimals, reportPurokNames, reportRange],
   );
-  const animalsWithPins = filteredReportAnimals.filter((animal) => animal.latitude != null && animal.longitude != null);
-  const reportSections: ReportData[] = [
-      {
-        id: "animals",
-        title: "Animal report",
-        description: "Registered animals, owners, and identifying details.",
-        metrics: [
-          { label: "Total animals", value: filteredReportAnimals.length },
-          { label: "Dogs", value: filteredReportAnimals.filter((animal) => animal.species === "Dog").length },
-          { label: "Cats", value: filteredReportAnimals.filter((animal) => animal.species === "Cat").length },
-          { label: "Strays", value: allStrayAnimals.length },
-        ],
-        tables: [{
-          title: "Animal registry",
-          headers: ["Animal", "Species", "Classification", "Breed", "Age (months)", "Owner", "Contact", "Purok", "Vaccination status"],
-          rows: filteredReportAnimals.map((animal) => [
-            animal.name,
-            animal.species,
-            animal.classification ?? "Pet",
-            animal.breed || "Not recorded",
-            animal.age ?? "Not recorded",
-            animal.owner,
-            animal.contact || "Not recorded",
-            animal.purok,
-            animal.status,
-          ]),
-          emptyMessage: "No animal records are available.",
-        }],
-      },
-      {
-        id: "vaccinations",
-        title: "Vaccination report",
-        description: `Vaccination schedules and coverage from ${reportRange.from} to ${reportRange.to}.`,
-        metrics: [
-          { label: "Records in range", value: reportSummary.total },
-          { label: "Vaccinated", value: reportSummary.vaccinated },
-          { label: "Expired", value: reportSummary.expired },
-          { label: "Unvaccinated", value: reportSummary.unvaccinated },
-          { label: "In impound", value: reportSummary.impounded },
-        ],
-        tables: [
-          {
-            title: "Vaccination schedule",
-            headers: ["Animal", "Species", "Owner", "Purok", "Vaccine", "Last vaccinated", "Next due", "Status"],
-            rows: reportAnimals.map((animal) => [
-              animal.name,
-              animal.species,
-              animal.owner,
-              animal.purok,
-              animal.vaccineType || "Not recorded",
-              animal.vaccineDate ? formatVaccineDate(animal.vaccineDate) : "Not recorded",
-              animal.nextDue,
-              animal.status,
-            ]),
-            emptyMessage: "No vaccination records match this date range.",
-          },
-          {
-            title: "Coverage by breed",
-            headers: ["Breed", "Animals", "Vaccinated", "Coverage"],
-            rows: coverageByBreed.map((row) => [row.label, row.total, row.vaccinated, `${row.rate}%`]),
-            emptyMessage: "No breed coverage data is available.",
-          },
-          {
-            title: "Coverage by age group",
-            headers: ["Age group", "Animals", "Vaccinated", "Coverage"],
-            rows: coverageByAgeGroup.map((row) => [row.label, row.total, row.vaccinated, `${row.rate}%`]),
-            emptyMessage: "No age group coverage data is available.",
-          },
-          {
-            title: "Coverage by vaccine type",
-            headers: ["Vaccine type", "Animals", "Vaccinated", "Coverage"],
-            rows: coverageByVaccine.map((row) => [row.label, row.total, row.vaccinated, `${row.rate}%`]),
-            emptyMessage: "No vaccine coverage data is available.",
-          },
-        ],
-      },
-      {
-        id: "maps",
-        title: "Map coverage report",
-        description: "Purok-level vaccination coverage and animal locations recorded on the map.",
-        metrics: [
-          { label: "Puroks monitored", value: riskRows.length },
-          { label: "Animals with map pins", value: animalsWithPins.length },
-          { label: "Animals without map pins", value: filteredReportAnimals.length - animalsWithPins.length },
-          { label: "Total animals", value: filteredReportAnimals.length },
-        ],
-        tables: [
-          {
-            title: "Coverage by purok",
-            headers: ["Purok", "Animals", "Vaccinated", "Expired", "Unvaccinated", "Coverage", "Risk level"],
-            rows: reportRiskRows.map((row) => [row.purok, row.total, row.vaccinated, row.overdue, row.unvaccinated, `${row.coverageRate}%`, row.risk]),
-            emptyMessage: "No purok coverage data is available.",
-          },
-          {
-            title: "Animals with map pins",
-            headers: ["Animal", "Species", "Purok", "Latitude", "Longitude", "Vaccination status"],
-            rows: animalsWithPins.map((animal) => [
-              animal.name,
-              animal.species,
-              animal.purok,
-              animal.latitude ?? "Not recorded",
-              animal.longitude ?? "Not recorded",
-              animal.status,
-            ]),
-            emptyMessage: "No animals have map coordinates recorded.",
-          },
-        ],
-      },
-      {
-        id: "pound",
-        title: "Stray & pound report",
-        description: "Stray animal intake, impound location, and current outcome status.",
-        metrics: [
-          { label: "Total strays", value: allStrayAnimals.length },
-          { label: "Under observation", value: allStrayAnimals.filter((animal) => (animal.poundStatus ?? "Under Observation") === "Under Observation").length },
-          { label: "Up for adoption", value: allStrayAnimals.filter((animal) => animal.poundStatus === "Up for Adoption").length },
-          { label: "Reclaimed", value: allStrayAnimals.filter((animal) => animal.poundStatus === "Reclaimed").length },
-        ],
-        tables: [{
-          title: "Stray and pound records",
-          headers: ["Animal", "Species", "Owner / contact", "Purok", "Impound area", "Pound status", "Vaccination status"],
-          rows: allStrayAnimals.map((animal) => [
-            animal.name,
-            animal.species,
-            `${animal.owner} / ${animal.contact || "No contact"}`,
-            animal.purok,
-            animal.impoundArea || "Not recorded",
-            animal.poundStatus ?? "Under Observation",
-            animal.status,
-          ]),
-          emptyMessage: "No stray or pound records are available.",
-        }],
-      },
-    ];
   const visibleReports = activeReportTab === "all"
     ? reportSections
     : reportSections.filter((report) => report.id === activeReportTab);
@@ -1073,7 +924,20 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
     setSelectedAnimal(animal);
     setVaccinationHistory([]);
     const supabase = createClient();
-    if (!supabase) return;
+    if (!supabase) {
+      if (animal.vaccineDate) {
+        setVaccinationHistory([{
+          id: -Math.abs(Number(animal.id)),
+          vaccine_date: animal.vaccineDate,
+          next_due_date: animal.nextDueDate,
+          vaccine_type: animal.vaccineType ?? null,
+          administered_by: null,
+          notes: null,
+          created_at: `${animal.vaccineDate}T00:00:00.000Z`,
+        }]);
+      }
+      return;
+    }
     const imageRequest = animal.imageReferences?.length
       ? supabase.storage.from("animal-images").createSignedUrls(animal.imageReferences, 3600)
       : null;
@@ -1514,12 +1378,12 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
       <aside className={`sidebar ${showMobileNav ? "sidebar-open" : ""}`}>
         <div className="brand"><span className="brand-mark"><PawPrint size={20} /></span><span>VacciTrack</span></div>
         <div className="workspace"><span className="workspace-dot" /> Barangay Estefania</div>
-        <div className={`data-mode ${isLive ? "live" : "offline"}`}><span /> {isLive ? "Connected to Supabase" : "Not connected"}</div>
+        <div className={`data-mode ${isLive ? "live" : "offline"}`}><span /> {isLive ? "Connected to Supabase" : usingSampleData ? "Sample data" : "Not connected"}</div>
         <button className="sidebar-close" aria-label="Close navigation" onClick={() => setShowMobileNav(false)}><X size={18} /></button>
         <nav className="side-nav" aria-label="Main navigation">
           <p className="nav-label">Workspace</p>
           <button className={`nav-item ${activeTab === "Overview" ? "selected" : ""}`} onClick={() => selectTab("Overview")}><Activity size={17} /> Overview</button>
-          {!isViewer && <button className={`nav-item ${activeTab === "Registry" ? "selected" : ""}`} onClick={() => selectTab("Registry")}><ClipboardList size={17} /> {isClient ? "My animals" : "Animal registry"} <span className="nav-count">{dashboardStats.registered}</span></button>}
+          {!isViewer && <button className={`nav-item ${activeTab === "Registry" ? "selected" : ""}`} onClick={() => selectTab("Registry")}><ClipboardList size={17} /> {isClient ? "My animals" : "Animal registry"} <span className="nav-count">{dashboardStats.total}</span></button>}
           {(isStaff || isClient) && <button className={`nav-item ${activeTab === "Appointments" ? "selected" : ""}`} onClick={() => selectTab("Appointments")}><CalendarClock size={17} /> Appointments</button>}
           {isStaff && <button className={`nav-item ${activeTab === "Planning" ? "selected" : ""}`} onClick={() => selectTab("Planning")}><CalendarDays size={17} /> Vaccination planning</button>}
           {isStaff && <button className={`nav-item ${activeTab === "Reports" ? "selected" : ""}`} onClick={() => selectTab("Reports")}><FileText size={17} /> Reports</button>}
@@ -1564,7 +1428,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
         <div className="page-content workspace-page-enter" key={activeTab}>
           <div className="page-heading"><div><p className="eyebrow">{formatTodayLabel()}</p><h1>{activeTab === "Overview" ? `${getTimeGreeting()}, ${authUser?.fullName.split(" ")[0] ?? "Maria"}.` : activeTab}</h1><p className="heading-sub">{activeTab === "Overview" ? "Here is what needs your attention across the barangay." : "Barangay Estefania animal health operations"}</p></div></div>
 
-          {activeTab === "Overview" && showNotice && <div className="notice"><div className="notice-icon"><Syringe size={19} /></div><div><strong>Vaccination coverage is at {dashboardStats.registered ? Math.round((dashboardStats.vaccinated / dashboardStats.registered) * 100) : 0}%</strong><p>{dashboardStats.dueSoon} animals are due for their next vaccination.</p></div>{isStaff && <button type="button" className="notice-action" onClick={() => selectTab("Planning")}>View plan <ArrowRight size={16} aria-hidden="true" /></button>}<button className="notice-close" aria-label="Dismiss notice" onClick={() => setShowNotice(false)}><X size={16} aria-hidden="true" /></button></div>}
+          {activeTab === "Overview" && showNotice && <div className="notice"><div className="notice-icon"><Syringe size={19} /></div><div><strong>Vaccination coverage is at {dashboardStats.coverageRate}%</strong><p>{dashboardStats.dueSoon} animals are due for their next vaccination.</p></div>{isStaff && <button type="button" className="notice-action" onClick={() => selectTab("Planning")}>View plan <ArrowRight size={16} aria-hidden="true" /></button>}<button className="notice-close" aria-label="Dismiss notice" onClick={() => setShowNotice(false)}><X size={16} aria-hidden="true" /></button></div>}
 
           {activeTab !== "Overview" && <section className="workspace-panel">
             {activeTab === "Registry" && (isViewer ? <RoleBlocked role={userRole} message="The animal registry is not available for viewer accounts. Viewers can access Overview and Feedback only." /> : <div className="module-content">
@@ -1666,8 +1530,12 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                 <div className="report-controls no-print">
                   <label>Vaccination report from<input type="date" value={reportRange.from} onChange={(event) => setReportRange({ ...reportRange, from: event.target.value })} /></label>
                   <label>To<input type="date" min={reportRange.from} value={reportRange.to} onChange={(event) => setReportRange({ ...reportRange, to: event.target.value })} /></label>
+                  <label>Location<select value={reportFilters.location} onChange={(event) => setReportFilters({ ...reportFilters, location: event.target.value })}>
+                    <option value="All">All locations</option>
+                    {animalFilterOptions.locations.map((location) => <option key={location} value={location}>{location}</option>)}
+                  </select></label>
                 </div>
-                <div className="no-print report-animal-filters"><AnimalFilterBuilder filters={reportFilters} onChange={setReportFilters} breeds={animalFilterOptions.breeds} owners={animalFilterOptions.owners} locations={riskPurokNames} /></div>
+                <div className="no-print report-animal-filters"><AnimalFilterBuilder filters={reportFilters} onChange={setReportFilters} breeds={animalFilterOptions.breeds} owners={animalFilterOptions.owners} locations={animalFilterOptions.locations} /></div>
                 <p className="report-filter-count no-print" role="status" aria-live="polite">Showing {filteredReportAnimals.length} of {animalRecords.length} animals matching the selected filters. Owner selection includes all pets registered to that owner.</p>
                 {reportRange.to < reportRange.from && (activeReportTab === "all" || activeReportTab === "vaccinations") && <p className="form-error">The end date must be on or after the start date.</p>}
                 <div className="report-current-view">
@@ -1677,7 +1545,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                   <div className="planning-grid no-print">
                     <div className="planning-list">
                       <h3>Expiry detection</h3>
-                      {reportAnimals.filter((animal) => animal.status === "Due soon" || animal.status === "Expired").map((animal) => (
+                      {reminderAnimals.map((animal) => (
                         <div className="planning-row" key={`expiry-${animal.id}`}>
                           <span className="planning-icon danger"><Bell size={15} /></span>
                           <span><strong>{animal.name} — {animal.owner}</strong><small>{animal.contact || "No contact recorded"} · {animal.nextDue}</small></span>
@@ -1687,7 +1555,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                     </div>
                     <form className="planning-list" onSubmit={(event) => { event.preventDefault(); setBulkSent(true); }}>
                       <h3>Send reminder to many</h3>
-                      <p className="heading-sub">Recipients: {reportAnimals.filter((animal) => (animal.status === "Due soon" || animal.status === "Expired") && animal.contact).length} valid contacts</p>
+                      <p className="heading-sub">Recipients: {reminderAnimals.filter((animal) => animal.contact).length} valid contacts</p>
                       <textarea required autoCapitalize="sentences" rows={4} value={bulkMessage} onChange={(event) => setBulkMessage(event.target.value)} />
                       {bulkSent && <p className="module-muted"><CheckCircle2 size={15} /> Reminder queue prepared for valid contacts.</p>}
                       <button className="primary-button" type="submit"><Send size={15} /> Queue reminders</button>
@@ -1719,9 +1587,9 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                 <section className="risk-summary-group" aria-labelledby="risk-status-heading">
                   <h3 id="risk-status-heading">Vaccination status</h3>
                   <div className="risk-summary">
-                    <article><strong>{riskSummary.totalAnimals}</strong><span>Registered animals</span></article>
+                    <article><strong>{riskSummary.total}</strong><span>Animals on record</span></article>
                     <article className="risk-summary-high"><strong>{riskSummary.vaccinated}</strong><span>Vaccinated within one year</span></article>
-                    <article className="risk-summary-alert"><strong>{riskSummary.overdue}</strong><span>Expired vaccinations</span></article>
+                    <article className="risk-summary-alert"><strong>{riskSummary.expired}</strong><span>Expired vaccinations</span></article>
                     <article className="risk-summary-alert"><strong>{riskSummary.unvaccinated}</strong><span>Unvaccinated (never vaccinated)</span></article>
                   </div>
                 </section>
@@ -1759,7 +1627,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
               {filteredRiskRows.length === 0 && <div className="empty-state">No puroks match the selected risk level.</div>}
               <div className="risk-grid">{filteredRiskRows.map((row) => <article className={`risk-card risk-card-clickable risk-${row.risk.toLowerCase().replace(" ", "-")}`} key={row.purok} role="button" tabIndex={0} aria-haspopup="dialog" aria-expanded={selectedRiskPurok === row.purok} aria-label={`View all records for ${row.purok}`} onClick={() => setSelectedRiskPurok(row.purok)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedRiskPurok(row.purok); } }}>
                 <div className="risk-card-head"><h3>{row.purok}</h3><span>{row.risk === "NO DATA" ? "NO DATA" : `${row.risk} RISK`}</span></div>
-                {row.total === 0 ? <p className="risk-no-records">No registered animals in this purok yet.</p> : <>
+                {row.total === 0 ? <p className="risk-no-records">No animals are recorded in this purok yet.</p> : <>
                   <div className="risk-count"><strong>{row.atRiskRate}%</strong><small>{row.atRisk} of {row.total} are unvaccinated or expired</small></div>
                   <div className="progress risk-progress" role="progressbar" aria-label={`${row.purok} at-risk share`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={row.atRiskRate}><span style={{ width: `${row.atRiskRate}%` }} /></div>
                   <p className="risk-gap">{row.gapToTarget > 0 ? `Vaccinate ${row.gapToTarget} more animal${row.gapToTarget === 1 ? "" : "s"} to reach the 70% coverage target.` : "At-risk share is within the 30% target."}</p>
@@ -1770,7 +1638,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                 <section className="modal risk-purok-modal" role="dialog" aria-modal="true" aria-labelledby="risk-purok-title">
                   <div className="modal-heading"><div><p className="eyebrow">PUROK REPORT</p><h2 id="risk-purok-title">{selectedRiskPurok}</h2><p className="heading-sub">Vaccination coverage and follow-up priorities for this area.</p></div><button type="button" className="icon-button" aria-label="Close purok report" onClick={() => setSelectedRiskPurok(null)}><X size={18} /></button></div>
                   {selectedRiskRow && <div className="risk-summary risk-purok-summary">
-                    <article><strong>{selectedRiskRow.total}</strong><span>Registered animals</span></article>
+                    <article><strong>{selectedRiskRow.total}</strong><span>Animals on record</span></article>
                     <article className="risk-summary-high"><strong>{selectedRiskRow.vaccinated}</strong><span>Vaccinated</span></article>
                     <article className="risk-summary-high"><strong>{selectedRiskRow.overdue}</strong><span>Expired</span></article>
                     <article className="risk-summary-alert"><strong>{selectedRiskRow.unvaccinated} ({selectedRiskRow.unvaccinatedRate}%)</strong><span>Unvaccinated (never vaccinated)</span></article>
@@ -1802,10 +1670,10 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
             <section className="overview-stat-group" aria-labelledby="overview-status-heading">
               <div className="overview-stat-group-heading"><h2 id="overview-status-heading">Vaccination status</h2><p>Current registry by vaccination record</p></div>
               <div className="stat-grid overview-status-grid">
-                <article className="stat-card"><div className="stat-top"><span className="stat-icon blue"><PawPrint size={18} /></span><span className="trend neutral">Total</span></div><p className="stat-number">{dashboardStats.registered}</p><p className="stat-label">Registered animals</p><div className="stat-foot">Current registry</div></article>
-                <article className="stat-card"><div className="stat-top"><span className="stat-icon green"><Syringe size={18} /></span><span className="trend up">Protected</span></div><p className="stat-number">{dashboardStats.vaccinated}</p><p className="stat-label">Vaccinated animals</p><div className="stat-foot">{dashboardStats.registered ? Math.round((dashboardStats.vaccinated / dashboardStats.registered) * 100) : 0}% of total registry</div></article>
-                <article className="stat-card"><div className="stat-top"><span className="stat-icon red"><Bell size={18} /></span><span className="trend danger">Needs action</span></div><p className="stat-number">{dashboardStats.overdue}</p><p className="stat-label">Expired vaccinations</p><div className="stat-foot">Review registry</div></article>
-                <article className="stat-card"><div className="stat-top"><span className="stat-icon red"><ShieldCheck size={18} /></span><span className="trend danger">Needs follow-up</span></div><p className="stat-number">{dashboardStats.unvaccinated}</p><p className="stat-label">Unvaccinated animals</p><div className="stat-foot">{dashboardStats.registered ? Math.round((dashboardStats.unvaccinated / dashboardStats.registered) * 100) : 0}% of total registry</div></article>
+                <article className="stat-card"><div className="stat-top"><span className="stat-icon blue"><PawPrint size={18} /></span><span className="trend neutral">Total</span></div><p className="stat-number">{dashboardStats.total}</p><p className="stat-label">Animals on record</p><div className="stat-foot">Current registry</div></article>
+                <article className="stat-card"><div className="stat-top"><span className="stat-icon green"><Syringe size={18} /></span><span className="trend up">Protected</span></div><p className="stat-number">{dashboardStats.vaccinated}</p><p className="stat-label">Vaccinated (includes due soon)</p><div className="stat-foot">{dashboardStats.coverageRate}% of total registry</div></article>
+                <article className="stat-card"><div className="stat-top"><span className="stat-icon red"><Bell size={18} /></span><span className="trend danger">Needs action</span></div><p className="stat-number">{dashboardStats.expired}</p><p className="stat-label">Expired vaccinations</p><div className="stat-foot">Review registry</div></article>
+                <article className="stat-card"><div className="stat-top"><span className="stat-icon red"><ShieldCheck size={18} /></span><span className="trend danger">Needs follow-up</span></div><p className="stat-number">{dashboardStats.unvaccinated}</p><p className="stat-label">Unvaccinated animals</p><div className="stat-foot">{dashboardStats.total ? Math.round((dashboardStats.unvaccinated / dashboardStats.total) * 100) : 0}% of total registry</div></article>
               </div>
             </section>
             <section className="overview-stat-group overview-followup-group" aria-labelledby="overview-followup-heading">
@@ -1820,7 +1688,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
             <div className="panel-heading">
               <div>
                 <h2 id="dashboard-vaccination-heading">Vaccination status breakdown</h2>
-                <p>Vaccinated, due soon, expired, and unvaccinated animal records</p>
+                <p>Up-to-date, due soon, expired, and unvaccinated animal records</p>
               </div>
             </div>
             <div className="dashboard-vaccination-content">
@@ -1828,7 +1696,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                 <svg
                   viewBox="0 0 120 120"
                   role="img"
-                  aria-label={`Vaccination status: ${dashboardStats.vaccinated} vaccinated, ${dashboardStats.dueSoon} due soon, ${dashboardStats.overdue} expired, and ${dashboardStats.unvaccinated} unvaccinated, out of ${dashboardStats.registered} registered animals`}
+                  aria-label={`Vaccination status: ${dashboardStats.upToDate} up to date, ${dashboardStats.dueSoon} due soon, ${dashboardStats.expired} expired, and ${dashboardStats.unvaccinated} unvaccinated, out of ${dashboardStats.total} animals on record`}
                 >
                   <circle className="dashboard-vaccination-track" cx="60" cy="60" r="50" />
                   {dashboardVaccinationSegments.map((segment) => (
@@ -1843,8 +1711,8 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                       strokeDashoffset={segment.dashOffset}
                     />
                   ))}
-                  <text className="dashboard-vaccination-value" x="60" y="58" textAnchor="middle">{dashboardStats.registered}</text>
-                  <text className="dashboard-vaccination-caption" x="60" y="75" textAnchor="middle">registered</text>
+                  <text className="dashboard-vaccination-value" x="60" y="58" textAnchor="middle">{dashboardStats.total}</text>
+                  <text className="dashboard-vaccination-caption" x="60" y="75" textAnchor="middle">animals</text>
                 </svg>
               </div>
               <div className="dashboard-vaccination-legend">
@@ -1856,7 +1724,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                     <small>{segment.percent}%</small>
                   </div>
                 ))}
-                <p>Vaccinated means up to date beyond 30 days. Due soon includes animals due within 30 days.</p>
+                <p>Up to date means the next dose is more than 30 days away. Vaccinated totals count up-to-date and due-soon animals together.</p>
               </div>
             </div>
           </section>}
@@ -1880,7 +1748,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
               </section>
               <section className="panel dashboard-insight-panel">
                 <div className="panel-heading">
-                  <div><h2>Never vaccinated by purok</h2><p>Highest never-vaccinated share, based on registered animals</p></div>
+                  <div><h2>Never vaccinated by purok</h2><p>Highest never-vaccinated share, based on animals on record</p></div>
                   <button className="text-button" onClick={() => setActiveTab("Risk")}>View risk <ArrowRight size={15} aria-hidden="true" /></button>
                 </div>
                 {dashboardRiskRows.length === 0

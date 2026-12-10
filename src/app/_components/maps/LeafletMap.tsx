@@ -6,6 +6,7 @@ import LocationSearch from "@/app/_components/maps/LocationSearch";
 import PurokSuggestionSearch from "@/app/_components/maps/PurokSuggestionSearch";
 import { getPurokRiskLevel } from "@/lib/purok-risk";
 import { buildDensityRanges } from "@/lib/map-density";
+import { getSpeciesMajority, type SpeciesMajority } from "@/lib/species-majority";
 import L from "leaflet";
 import "leaflet.markercluster";
 import "leaflet/dist/leaflet.css";
@@ -68,7 +69,7 @@ function markerHtml(color: string, species: string, approximate: boolean, size: 
   return `<span style="background:${color};border-radius:50%;display:grid;place-items:center;width:${size}px;height:${size}px;box-sizing:border-box;${ring}">${speciesMarkerSvg(species, size)}</span>`;
 }
 
-function clusterHtml(colors: string[], size: number): string {
+function clusterHtml(colors: string[], size: number, count = colors.length): string {
   const colorCounts = new Map<string, number>();
   for (const color of colors) colorCounts.set(color, (colorCounts.get(color) ?? 0) + 1);
   let position = 0;
@@ -79,7 +80,7 @@ function clusterHtml(colors: string[], size: number): string {
   });
   const innerSize = Math.round(size * 0.64);
   const countSize = Math.max(10, Math.round(size * 0.34));
-  return `<span style="background:conic-gradient(${segments.join(",")});border:3px solid #fff;border-radius:50%;display:grid;place-items:center;width:${size}px;height:${size}px;box-sizing:border-box;box-shadow:0 1px 4px rgba(0,0,0,.35);"><span style="background:#fff;color:#294438;border-radius:50%;display:grid;place-items:center;width:${innerSize}px;height:${innerSize}px;font-weight:800;font-size:${countSize}px;">${colors.length}</span></span>`;
+  return `<span style="background:conic-gradient(${segments.join(",")});border:3px solid #fff;border-radius:50%;display:grid;place-items:center;width:${size}px;height:${size}px;box-sizing:border-box;box-shadow:0 1px 4px rgba(0,0,0,.35);"><span style="background:#fff;color:#294438;border-radius:50%;display:grid;place-items:center;width:${innerSize}px;height:${innerSize}px;font-weight:800;font-size:${countSize}px;">${count}</span></span>`;
 }
 
 function animalMarkerSize(zoom: number): number {
@@ -107,6 +108,20 @@ const DENSITY_COLORS = [
   "var(--map-density-4)",
   "var(--map-density-5)",
 ] as const;
+type MapView = "Risk heatmap" | "Dogs vs cats" | "Density heatmap" | "Animals";
+const MAP_VIEWS: MapView[] = ["Risk heatmap", "Dogs vs cats", "Density heatmap", "Animals"];
+const SPECIES_MAJORITY: Record<SpeciesMajority, { label: string; color: string; foreground: string }> = {
+  dogs: { label: "More dogs", color: "var(--map-species-dogs)", foreground: "#FFFFFF" },
+  cats: { label: "More cats", color: "var(--map-species-cats)", foreground: "#FFFFFF" },
+  equal: { label: "Equal dogs and cats", color: "var(--map-species-equal)", foreground: "#0F172A" },
+  none: { label: "No animals", color: "var(--map-risk-no-data)", foreground: "#FFFFFF" },
+};
+const PANEL_TEXT: Record<Exclude<MapView, "Animals">, { title: string; hint: string }> = {
+  "Risk heatmap": { title: "Purok risk heatmap", hint: "Solid color shows risk; the number is the at-risk count. Click a marker for its report." },
+  "Dogs vs cats": { title: "Dogs and cats by purok", hint: "Color shows which species is more common; the number is the animal count. Click a marker for its report." },
+  "Density heatmap": { title: "Animal density by purok", hint: "Blue shades show animal counts. Click a marker for its report." },
+};
+const purokMarkerDetails = new WeakMap<L.Marker, { color: string; count: number }>();
 const clusterMarkerColors = new WeakMap<L.Marker, string>();
 const animalMarkerDetails = new WeakMap<L.Marker, { species: string; approximate: boolean }>();
 
@@ -170,14 +185,18 @@ export default function LeafletMap({
   const mapInstance = useRef<L.Map | null>(null);
   const markersLayer = useRef<L.MarkerClusterGroup | null>(null);
   const purokSummaryLayer = useRef<L.MarkerClusterGroup | null>(null);
+  // Puroks with no animals stay out of the cluster group, so they never hide
+  // the color of a populated purok next to them.
+  const emptyPurokLayer = useRef<L.LayerGroup | null>(null);
   const [leafletBasemapStatus, setLeafletBasemapStatus] = useState<"loading" | "ready" | "fallback" | "error">("loading");
-  const [mapView, setMapView] = useState<"Risk heatmap" | "Density heatmap" | "Animals">("Risk heatmap");
+  const [mapView, setMapView] = useState<MapView>("Risk heatmap");
   const [speciesFilter, setSpeciesFilter] = useState("All");
   const [classificationFilter, setClassificationFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("All");
   const [purokFilter, setPurokFilter] = useState("");
   const [mapSearch, setMapSearch] = useState("");
   const [selectedAnimal, setSelectedAnimal] = useState<MapAnimal | null>(null);
+  const [selectedPurokId, setSelectedPurokId] = useState<number | null>(null);
 
   // Read the latest pickMode/onPickCoordinates from the click handler via refs
   // instead of the effect below, so the map is created once per mount and
@@ -198,13 +217,15 @@ export default function LeafletMap({
   }, [pickMode, onPickCoordinates, onPickOutsideArea, onMapReady, onAnimalSelect]);
 
   useEffect(() => {
-    if (!selectedAnimal) return;
+    if (!selectedAnimal && selectedPurokId === null) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSelectedAnimal(null);
+      if (event.key !== "Escape") return;
+      setSelectedAnimal(null);
+      setSelectedPurokId(null);
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectedAnimal]);
+  }, [selectedAnimal, selectedPurokId]);
 
   const purokByName = useMemo(() => new Map(puroks.map((p) => [normalizeName(p.name), p] as const)), [puroks]);
   const placed = useMemo<PlacedAnimal<MapAnimal>[]>(
@@ -313,17 +334,20 @@ export default function LeafletMap({
       });
       cluster.refreshClusters();
     });
+    emptyPurokLayer.current = L.layerGroup().addTo(map);
     purokSummaryLayer.current = L.markerClusterGroup({
       showCoverageOnHover: false,
-      maxClusterRadius: 46,
+      maxClusterRadius: 30,
       spiderfyOnMaxZoom: true,
       zoomToBoundsOnClick: true,
       iconCreateFunction: (cluster) => {
-        const count = cluster.getChildCount();
-        const size = 34;
+        const puroks = cluster.getAllChildMarkers().flatMap((marker) => purokMarkerDetails.get(marker) ?? []);
+        const colors = puroks.map((purok) => purok.color);
+        const count = puroks.reduce((total, purok) => total + purok.count, 0);
+        const size = 40;
         return L.divIcon({
           className: "purok-risk-cluster",
-          html: `<span aria-label="${count} overlapping puroks">${count}</span>`,
+          html: `<div role="img" aria-label="${cluster.getChildCount()} nearby puroks, ${count} animals counted. Click to zoom in.">${clusterHtml(colors, size, count)}</div>`,
           iconSize: [size, size],
           iconAnchor: [size / 2, size / 2],
         });
@@ -376,6 +400,7 @@ export default function LeafletMap({
       mapInstance.current = null;
       markersLayer.current = null;
       purokSummaryLayer.current = null;
+      emptyPurokLayer.current = null;
     };
   }, []);
 
@@ -406,7 +431,9 @@ export default function LeafletMap({
       const expired = list.filter((animal) => animal.status === "Expired").length;
       const dueSoon = list.filter((animal) => animal.status === "Due soon").length;
       const current = list.filter((animal) => animal.status === "Vaccinated").length;
-      return { purok, never, expired, dueSoon, current, total: list.length };
+      const dogs = list.filter((animal) => animal.species === "Dog").length;
+      const strays = list.filter((animal) => animal.classification === "Stray").length;
+      return { purok, never, expired, dueSoon, current, dogs, cats: list.length - dogs, strays, total: list.length };
     }).sort((a, b) =>
       (b.never + b.expired) - (a.never + a.expired)
       || b.never - a.never
@@ -419,26 +446,34 @@ export default function LeafletMap({
   }, [purokSummary]);
 
   const displayedPurokSummary = useMemo(
-    () => mapView === "Density heatmap"
+    () => mapView === "Density heatmap" || mapView === "Dogs vs cats"
       ? [...purokSummary].sort((a, b) => b.total - a.total || a.purok.name.localeCompare(b.purok.name))
       : purokSummary,
     [mapView, purokSummary],
   );
 
+  const selectedPurok = selectedPurokId === null ? null : purokSummary.find((item) => item.purok.id === selectedPurokId) ?? null;
+
   useEffect(() => {
     const summary = purokSummaryLayer.current;
-    if (!summary || !mapInstance.current) return;
+    const empty = emptyPurokLayer.current;
+    if (!summary || !empty || !mapInstance.current) return;
     summary.clearLayers();
+    empty.clearLayers();
     if (mapView === "Animals") return;
 
     for (const item of purokSummary) {
       const bad = item.never + item.expired;
       const isDensityView = mapView === "Density heatmap";
-      const displayedCount = isDensityView ? item.total : bad;
-      const size = Math.min(46, Math.max(26, Math.round(26 + 2.5 * Math.sqrt(displayedCount))));
+      const isSpeciesView = mapView === "Dogs vs cats";
+      const majority = SPECIES_MAJORITY[getSpeciesMajority(item.dogs, item.cats)];
+      const displayedCount = isDensityView || isSpeciesView ? item.total : bad;
+      const size = item.total === 0 ? 14 : Math.min(46, Math.max(26, Math.round(26 + 2.5 * Math.sqrt(displayedCount))));
       const risk = getPurokRiskLevel(item.total, bad);
       const densityRange = densityRanges.find((range) => item.total >= range.min && item.total <= range.max);
-      const fill = isDensityView
+      const fill = isSpeciesView
+        ? majority.color
+        : isDensityView
         ? densityRange?.color ?? "var(--map-density-no-data)"
         : risk === "HIGH"
           ? "var(--map-risk-high)"
@@ -448,26 +483,33 @@ export default function LeafletMap({
               ? "var(--map-risk-low)"
               : "var(--map-risk-no-data)";
       const densityIndex = densityRange ? densityRanges.indexOf(densityRange) : -1;
-      const foreground = isDensityView
+      const foreground = isSpeciesView
+        ? majority.foreground
+        : isDensityView
         ? densityIndex >= 3 ? "#FFFFFF" : "#0F172A"
         : risk === "HIGH" || risk === "NO DATA" ? "#FFFFFF" : "#0F172A";
       const riskPercent = item.total ? Math.round((bad / item.total) * 100) : 0;
       const markerLabel = isDensityView
-        ? `${item.purok.name}: ${item.total} registered animal${item.total === 1 ? "" : "s"}`
+        ? `${item.purok.name}: ${item.total} animal${item.total === 1 ? "" : "s"}`
+        : isSpeciesView
+        ? `${item.purok.name}: ${majority.label}, ${item.dogs} dogs and ${item.cats} cats`
         : `${item.purok.name}: ${risk} risk, ${riskPercent}% at risk`;
       const tooltip = isDensityView
-        ? `<strong>${escapeHtml(item.purok.name)}</strong><br/>${item.total} registered animal${item.total === 1 ? "" : "s"}`
+        ? `<strong>${escapeHtml(item.purok.name)}</strong><br/>${item.total} animal${item.total === 1 ? "" : "s"}<br/>Dogs: ${item.dogs} · Cats: ${item.cats}`
+        : isSpeciesView
+        ? `<strong>${escapeHtml(item.purok.name)}</strong><br/>${majority.label}<br/>Dogs: ${item.dogs} · Cats: ${item.cats}`
         : `<strong>${escapeHtml(item.purok.name)}</strong><br/>${risk} risk · ${riskPercent}% at risk (${bad}/${item.total})<br/>Never vaccinated: ${item.never}<br/>Expired: ${item.expired}<br/>Due soon: ${item.dueSoon}<br/>Current: ${item.current}`;
       const icon = L.divIcon({
         className: `purok-summary-marker${isDensityView ? " density-marker" : " risk-marker"}`,
-        html: `<div class="purok-summary-circle" style="width:${size}px;height:${size}px;background:${fill};color:${foreground}" aria-label="${escapeHtml(markerLabel)}"><span>${displayedCount}</span></div>`,
+        html: `<div class="purok-summary-circle" style="width:${size}px;height:${size}px;background:${fill};color:${foreground}" aria-label="${escapeHtml(markerLabel)}"><span>${item.total === 0 ? "" : displayedCount}</span></div>`,
         iconSize: [size, size],
         iconAnchor: [size / 2, size / 2],
       });
-      const marker = L.marker([item.purok.latitude, item.purok.longitude], { icon, riseOnHover: true, riseOffset: 500 })
+      const marker = L.marker([item.purok.latitude, item.purok.longitude], { icon, riseOnHover: true, riseOffset: 500, zIndexOffset: item.total === 0 ? -1000 : 0 })
         .bindTooltip(tooltip)
-        .on("click", () => mapInstance.current?.setView([item.purok.latitude, item.purok.longitude], 16));
-      summary.addLayer(marker);
+        .on("click", () => setSelectedPurokId(item.purok.id));
+      purokMarkerDetails.set(marker, { color: fill, count: displayedCount });
+      (item.total === 0 ? empty : summary).addLayer(marker);
     }
   }, [densityRanges, purokSummary, mapView]);
 
@@ -541,7 +583,7 @@ export default function LeafletMap({
         {!pickMode && <LocationSearch label="Search by purok:" value={purokFilter} options={puroks.map((purok) => purok.name)} placeholder="Type a purok name..." onChange={setPurokFilter} compact className="leaflet-purok-filter" />}
         {!pickMode && (
           <div className="leaflet-map-views" aria-label="Map view">
-            {(["Risk heatmap", "Density heatmap", "Animals"] as const).map((view) => (
+            {MAP_VIEWS.map((view) => (
               <button
                 type="button"
                 key={view}
@@ -602,14 +644,51 @@ export default function LeafletMap({
         </div>,
         document.body,
       )}
+      {selectedPurok && typeof document !== "undefined" && createPortal(
+        <div
+          className="map-animal-modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => event.target === event.currentTarget && setSelectedPurokId(null)}
+        >
+          <section className="map-animal-modal" role="dialog" aria-modal="true" aria-labelledby="map-purok-title">
+            <div className="map-animal-modal-heading">
+              <div>
+                <p className="eyebrow">PUROK REPORT</p>
+                <h2 id="map-purok-title">{selectedPurok.purok.name}</h2>
+                <p>{SPECIES_MAJORITY[getSpeciesMajority(selectedPurok.dogs, selectedPurok.cats)].label}</p>
+              </div>
+              <button type="button" className="icon-button" aria-label="Close purok report" autoFocus onClick={() => setSelectedPurokId(null)}>×</button>
+            </div>
+            <dl className="map-animal-modal-details">
+              <div><dt>Total animals</dt><dd>{selectedPurok.total}</dd></div>
+              <div><dt>Risk level</dt><dd>{getPurokRiskLevel(selectedPurok.total, selectedPurok.never + selectedPurok.expired)}{selectedPurok.total > 0 && ` (${Math.round(((selectedPurok.never + selectedPurok.expired) / selectedPurok.total) * 100)}% at risk)`}</dd></div>
+              <div><dt>Dogs</dt><dd>{selectedPurok.dogs}</dd></div>
+              <div><dt>Cats</dt><dd>{selectedPurok.cats}</dd></div>
+              <div><dt>Registered</dt><dd>{selectedPurok.total - selectedPurok.strays}</dd></div>
+              <div><dt>Not registered (strays)</dt><dd>{selectedPurok.strays}</dd></div>
+              <div><dt>Vaccinated (includes due soon)</dt><dd>{selectedPurok.current + selectedPurok.dueSoon}</dd></div>
+              <div><dt>Due soon</dt><dd>{selectedPurok.dueSoon}</dd></div>
+              <div><dt>Expired</dt><dd>{selectedPurok.expired}</dd></div>
+              <div><dt>Unvaccinated</dt><dd>{selectedPurok.never}</dd></div>
+            </dl>
+            {(mapSearch.trim() || speciesFilter !== "All" || classificationFilter !== "All" || purokFilter.trim()) && (
+              <p className="map-purok-filter-note">These counts follow the filters set on the map.</p>
+            )}
+            <div className="map-animal-modal-actions">
+              <button type="button" className="secondary-button" onClick={() => setSelectedPurokId(null)}>Close</button>
+            </div>
+          </section>
+        </div>,
+        document.body,
+      )}
       {!pickMode && (
-        <div className={`leaflet-purok-panel${mapView === "Density heatmap" ? " is-density" : ""}`}>
+        <div className={`leaflet-purok-panel${mapView === "Density heatmap" || mapView === "Dogs vs cats" ? " is-density" : ""}`}>
           <div className="leaflet-purok-panel-heading">
             <div>
-              <strong>{mapView === "Density heatmap" ? "Animal density by purok" : "Purok risk heatmap"}</strong>
-              <span>{mapView === "Density heatmap" ? "Blue shades show registered-animal counts; click a marker for its summary." : "Solid color shows risk; marker size shows at-risk count. Click a marker for its summary."}</span>
+              <strong>{PANEL_TEXT[mapView === "Animals" ? "Risk heatmap" : mapView].title}</strong>
+              <span>{PANEL_TEXT[mapView === "Animals" ? "Risk heatmap" : mapView].hint}</span>
             </div>
-            <div className="leaflet-map-legend" role="list" aria-label={mapView === "Density heatmap" ? "Animal density count legend" : "Purok risk legend"}>
+            <div className="leaflet-map-legend" role="list" aria-label={mapView === "Density heatmap" ? "Animal density count legend" : mapView === "Dogs vs cats" ? "Dog and cat majority legend" : "Purok risk legend"}>
               {mapView === "Density heatmap" ? (
                 <>
                   <span role="listitem"><i style={{ background: "var(--map-density-no-data)" }} />0 animals</span>
@@ -620,6 +699,10 @@ export default function LeafletMap({
                     </span>
                   ))}
                 </>
+              ) : mapView === "Dogs vs cats" ? (
+                Object.values(SPECIES_MAJORITY).map((entry) => (
+                  <span role="listitem" key={entry.label}><i style={{ background: entry.color }} />{entry.label}</span>
+                ))
               ) : (
                 <>
                   <span role="listitem"><i style={{ background: "var(--map-risk-high)" }} />High (&gt;50%)</span>
@@ -635,9 +718,10 @@ export default function LeafletMap({
               <li key={item.purok.id}>
                 <button type="button" onClick={() => {
                   mapInstance.current?.setView([item.purok.latitude, item.purok.longitude], 17);
+                  setSelectedPurokId(item.purok.id);
                 }}>
-                  <span><strong>{item.purok.name}</strong><small>{mapView === "Density heatmap" ? `${item.total} registered animals` : `${item.never} unvaccinated, ${item.expired} expired`}</small></span>
-                  <b>{mapView === "Density heatmap" ? item.total : item.never + item.expired}</b>
+                  <span><strong>{item.purok.name}</strong><small>{mapView === "Density heatmap" || mapView === "Dogs vs cats" ? `${item.dogs} dogs, ${item.cats} cats` : `${item.never} unvaccinated, ${item.expired} expired`}</small></span>
+                  <b>{mapView === "Density heatmap" || mapView === "Dogs vs cats" ? item.total : item.never + item.expired}</b>
                 </button>
               </li>
             ))}

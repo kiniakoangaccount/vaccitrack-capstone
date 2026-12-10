@@ -97,14 +97,14 @@ export default function UserGuidePage() {
             <span className="guide-step"><ShieldCheck size={18} /></span>
             <div><h2>Risk and vaccination coverage</h2>
               <p><strong>Risk Analysis</strong> in the Staff workspace and LGU Portal compares animals by purok. Its at-risk count combines animals that have never been vaccinated with animals whose vaccinations are expired.</p>
-              <div className="guide-formula">At-risk share = (Unvaccinated + Expired) ÷ Registered animals × 100</div>
+              <div className="guide-formula">At-risk share = (Unvaccinated + Expired) ÷ Animals on record × 100</div>
               <ul className="guide-compact-list">
                 <li><strong>High:</strong> more than 50% at risk.</li>
                 <li><strong>Moderate:</strong> more than 30% and up to 50% at risk.</li>
                 <li><strong>Low:</strong> 30% or less at risk. Puroks with no records show no data.</li>
               </ul>
-              <p>Vaccination coverage uses current animals as the numerator and all registered animals as the denominator. Due-soon animals count as current.</p>
-              <div className="guide-formula">Coverage = Current vaccinated ÷ Registered animals × 100</div>
+              <p>Vaccination coverage uses current animals as the numerator and all animals on record as the denominator. Due-soon animals count as current.</p>
+              <div className="guide-formula">Coverage = Current vaccinated ÷ Animals on record × 100</div>
               <p>The coverage target is 70%. The “gap to target” estimates how many additional current vaccinations are needed to reach it.</p>
             </div>
           </section>
@@ -122,8 +122,8 @@ export default function UserGuidePage() {
           <section className="guide-section" id="reports-map">
             <span className="guide-step"><MapPin size={18} /></span>
             <div><h2>Reports and map</h2>
-              <p><strong>Reports</strong> summarizes animal, vaccination, map, and stray/pound records. Staff can choose report sections and export available formats; the LGU Portal provides coverage summaries and a downloadable CSV report.</p>
-              <p><strong>Coverage map</strong> displays animal locations and puroks. Search by animal or purok; purok suggestions help find a matching location. Map selection tools are also used when entering coordinates for a record.</p>
+              <p><strong>Reports</strong> summarizes animal, vaccination, map, and stray/pound records. Choose a <strong>Location</strong> to see registered and not registered animals there; animals with an owner on record count as registered, and strays count as not registered. Status totals match the dashboard, while the date range controls the vaccinations given or due in that period. Select report sections, then export them as PDF, Word, or Excel.</p>
+              <p><strong>Coverage map</strong> colors each purok by risk, by whether it has more dogs or cats, or by animal count. Click a purok to open its report. Search by animal or purok; purok suggestions help find a matching location. Map selection tools are also used when entering coordinates for a record.</p>
               <p><strong>Stray &amp; pound</strong> lets Staff and the LGU account track stray records and update impound status: Under Observation, Up for Adoption, or Reclaimed.</p>
             </div>
           </section>

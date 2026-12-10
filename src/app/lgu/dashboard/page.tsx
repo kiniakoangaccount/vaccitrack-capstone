@@ -483,13 +483,13 @@ export default async function LguDashboardPage({
                     <div>
                       <p className="eyebrow">VACCINATION</p>
                       <h2 id="admin-coverage-title">Recorded vaccination status</h2>
-                      <p>Breakdown of every registered animal by vaccination status.</p>
+                      <p>Breakdown of every animal on record by vaccination status.</p>
                     </div>
                     <Link href="/lgu/dashboard?tab=registry" className="admin-link">View registry <span>→</span></Link>
                   </div>
                   <div className="admin-coverage-content">
                     <div className="admin-coverage-donut">
-                      <svg viewBox="0 0 120 120" role="img" aria-label={`Vaccination status: ${registryStatusCounts.vaccinated} vaccinated, ${registryStatusCounts.dueSoon} due soon, ${registryStatusCounts.expired} expired, and ${registryStatusCounts.unvaccinated} unvaccinated out of ${stats.animals} registered animals`}>
+                      <svg viewBox="0 0 120 120" role="img" aria-label={`Vaccination status: ${registryStatusCounts.vaccinated} up to date, ${registryStatusCounts.dueSoon} due soon, ${registryStatusCounts.expired} expired, and ${registryStatusCounts.unvaccinated} unvaccinated out of ${stats.animals} animals on record`}>
                         <circle className="admin-coverage-track" cx="60" cy="60" r="50" />
                         {registryStatusSegments.map((segment) => (
                           <circle
@@ -504,13 +504,13 @@ export default async function LguDashboardPage({
                           />
                         ))}
                         <text className="admin-coverage-value" x="60" y="58" textAnchor="middle">{stats.animals}</text>
-                        <text className="admin-coverage-caption" x="60" y="75" textAnchor="middle">registered</text>
+                        <text className="admin-coverage-caption" x="60" y="75" textAnchor="middle">animals</text>
                       </svg>
                     </div>
                     <div className="admin-coverage-legend">
                       <div className="admin-coverage-legend-row">
                         <span className="admin-coverage-dot vaccinated" aria-hidden="true" />
-                        <span>Vaccinated</span>
+                        <span>Up to date</span>
                         <strong>{registryStatusCounts.vaccinated}</strong>
                       </div>
                       <div className="admin-coverage-legend-row">
@@ -528,7 +528,7 @@ export default async function LguDashboardPage({
                         <span>Unvaccinated</span>
                         <strong>{registryStatusCounts.unvaccinated}</strong>
                       </div>
-                      <p>Based on vaccination history and the next due date for each animal record.</p>
+                      <p>Vaccinated totals in risk analysis and reports count up-to-date and due-soon animals together: {registryStatusCounts.vaccinated + registryStatusCounts.dueSoon}.</p>
                     </div>
                   </div>
                 </section>
