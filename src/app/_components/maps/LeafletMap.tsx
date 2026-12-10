@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import LocationSearch from "@/app/_components/maps/LocationSearch";
 import PurokSuggestionSearch from "@/app/_components/maps/PurokSuggestionSearch";
+import { buildPurokAreas } from "@/lib/purok-areas";
 import { getPurokRiskLevel } from "@/lib/purok-risk";
 import { buildDensityRanges } from "@/lib/map-density";
 import { getSpeciesMajority, type SpeciesMajority } from "@/lib/species-majority";
@@ -111,6 +112,8 @@ const DENSITY_COLORS = [
 type MapView = "Risk heatmap" | "Dogs vs cats" | "Density heatmap" | "Animals";
 const MAP_VIEWS: MapView[] = ["Risk heatmap", "Dogs vs cats", "Density heatmap", "Animals"];
 const VACCINATION_CATEGORIES: MapVaccinationCategory[] = ["Vaccinated", "Expiring soon", "Expired", "Unvaccinated"];
+// Puroks are stored as center points, so areas are approximated up to this distance from each center.
+const PUROK_AREA_MAX_RADIUS_METERS = 320;
 const SPECIES_MAJORITY: Record<SpeciesMajority, { label: string; color: string; foreground: string }> = {
   dogs: { label: "More dogs", color: "var(--map-species-dogs)", foreground: "#FFFFFF" },
   cats: { label: "More cats", color: "var(--map-species-cats)", foreground: "#FFFFFF" },
@@ -118,7 +121,7 @@ const SPECIES_MAJORITY: Record<SpeciesMajority, { label: string; color: string; 
   none: { label: "No animals", color: "var(--map-risk-no-data)", foreground: "#FFFFFF" },
 };
 const PANEL_TEXT: Record<MapView, { title: string; hint: string }> = {
-  "Risk heatmap": { title: "Purok risk heatmap", hint: "Solid color shows risk; the number is the at-risk count. Click a marker for its report." },
+  "Risk heatmap": { title: "Purok risk heatmap", hint: "Color shows risk; the shaded shape is the approximate purok area and the number is the at-risk count. Click a marker or area for its report." },
   "Dogs vs cats": { title: "Dogs and cats by purok", hint: "Color shows which species is more common; the number is the animal count. Click a marker for its report." },
   "Density heatmap": { title: "Animal density by purok", hint: "Blue shades show animal counts. Click a marker for its report." },
   Animals: { title: "Animal locations", hint: "Marker colors show vaccination status. Use the filters above or click a marker for animal details." },
@@ -190,6 +193,7 @@ export default function LeafletMap({
   // Puroks with no animals stay out of the cluster group, so they never hide
   // the color of a populated purok next to them.
   const emptyPurokLayer = useRef<L.LayerGroup | null>(null);
+  const purokAreaLayer = useRef<L.LayerGroup | null>(null);
   const [leafletBasemapStatus, setLeafletBasemapStatus] = useState<"loading" | "ready" | "fallback" | "error">("loading");
   const [mapView, setMapView] = useState<MapView>("Risk heatmap");
   const [speciesFilter, setSpeciesFilter] = useState("All");
@@ -336,6 +340,7 @@ export default function LeafletMap({
       });
       cluster.refreshClusters();
     });
+    purokAreaLayer.current = L.layerGroup().addTo(map);
     emptyPurokLayer.current = L.layerGroup().addTo(map);
     purokSummaryLayer.current = L.markerClusterGroup({
       showCoverageOnHover: false,
@@ -403,6 +408,7 @@ export default function LeafletMap({
       markersLayer.current = null;
       purokSummaryLayer.current = null;
       emptyPurokLayer.current = null;
+      purokAreaLayer.current = null;
     };
   }, []);
 
@@ -443,6 +449,8 @@ export default function LeafletMap({
     );
   }, [puroks, purokHeatmapAnimals]);
 
+  const purokAreas = useMemo(() => buildPurokAreas(puroks, PUROK_AREA_MAX_RADIUS_METERS), [puroks]);
+
   const densityRanges = useMemo(() => {
     return buildDensityRanges(purokSummary.map((item) => item.total), DENSITY_COLORS);
   }, [purokSummary]);
@@ -460,9 +468,17 @@ export default function LeafletMap({
     const summary = purokSummaryLayer.current;
     const empty = emptyPurokLayer.current;
     if (!summary || !empty || !mapInstance.current) return;
+    const areas = purokAreaLayer.current;
     summary.clearLayers();
     empty.clearLayers();
+    areas?.clearLayers();
     if (mapView === "Animals") return;
+    // Leaflet writes path colors as SVG attributes, which cannot read CSS variables.
+    const mapStyles = getComputedStyle(mapInstance.current.getContainer());
+    const resolveColor = (color: string) => {
+      const variable = /^var\((--[\w-]+)\)$/.exec(color)?.[1];
+      return variable ? mapStyles.getPropertyValue(variable).trim() || color : color;
+    };
 
     for (const item of purokSummary) {
       const bad = item.never + item.expired;
@@ -510,10 +526,24 @@ export default function LeafletMap({
       const marker = L.marker([item.purok.latitude, item.purok.longitude], { icon, riseOnHover: true, riseOffset: 500, zIndexOffset: item.total === 0 ? -1000 : 0 })
         .bindTooltip(tooltip)
         .on("click", () => setSelectedPurokId(item.purok.id));
+      const areaRing = purokAreas.get(item.purok.id);
+      if (areas && areaRing) {
+        const areaColor = resolveColor(item.total === 0 ? "var(--map-risk-no-data)" : fill);
+        L.polygon(areaRing, {
+          color: areaColor,
+          weight: 1.5,
+          opacity: item.total === 0 ? 0.35 : 0.8,
+          fillColor: areaColor,
+          fillOpacity: item.total === 0 ? 0.1 : 0.35,
+        })
+          .bindTooltip(tooltip, { sticky: true })
+          .on("click", () => { if (!pickModeRef.current) setSelectedPurokId(item.purok.id); })
+          .addTo(areas);
+      }
       purokMarkerDetails.set(marker, { color: fill, count: displayedCount });
       (item.total === 0 ? empty : summary).addLayer(marker);
     }
-  }, [densityRanges, purokSummary, mapView]);
+  }, [densityRanges, purokAreas, purokSummary, mapView]);
 
   // Animal markers
   useEffect(() => {
