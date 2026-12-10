@@ -48,6 +48,8 @@ interface Profile {
   notify_sms: boolean;
   id_document_reference: string | null;
   created_at: string;
+  archived_at: string | null;
+  archived_status: string | null;
 }
 
 interface PendingProfile extends Profile {
@@ -146,6 +148,7 @@ export default async function LguDashboardPage({
 
   // ── Tab data ──────────────────────────────────────────────
   let profiles: Profile[] = [];
+  let archivedProfiles: Profile[] = [];
   let pendingProfiles: PendingProfile[] = [];
   let feedbackRows: FeedbackRow[] = [];
   let invites: StaffInvite[] = [];
@@ -161,16 +164,28 @@ export default async function LguDashboardPage({
   let operationsVaccines: VaccineEntry[] = VACCINE_DATA;
 
   if (supaCfg && tab === "users") {
-    const { data } = await db!.from("profiles")
-      .select("id, full_name, username, role, status, contact_number, preferred_language, notify_sms, id_document_reference, created_at")
-      .order("created_at", { ascending: false }).limit(100);
-    profiles = (data as Profile[]) ?? [];
+    const profileFields = "id, full_name, username, role, status, contact_number, preferred_language, notify_sms, id_document_reference, created_at, archived_at, archived_status";
+    const [activeResult, archivedResult] = await Promise.all([
+      db!.from("profiles")
+        .select(profileFields)
+        .is("archived_at", null)
+        .order("created_at", { ascending: false }).limit(100),
+      db!.from("profiles")
+        .select(profileFields)
+        .not("archived_at", "is", null)
+        .order("created_at", { ascending: false }).limit(100),
+    ]);
+    if (activeResult.error) throw new Error(activeResult.error.message);
+    if (archivedResult.error) throw new Error(archivedResult.error.message);
+    profiles = (activeResult.data as Profile[]) ?? [];
+    archivedProfiles = (archivedResult.data as Profile[]) ?? [];
   }
 
   if (supaCfg && tab === "pending") {
-    const { data } = await db!.from("profiles")
-      .select("id, full_name, username, role, status, contact_number, id_document_reference, created_at")
-      .eq("status", "pending").neq("role", "client").order("created_at", { ascending: false });
+    const { data, error } = await db!.from("profiles")
+      .select("id, full_name, username, role, status, contact_number, id_document_reference, created_at, archived_at, archived_status")
+      .eq("status", "pending").is("archived_at", null).neq("role", "client").order("created_at", { ascending: false });
+    if (error) throw new Error(error.message);
     pendingProfiles = await Promise.all(((data as Profile[]) ?? []).map(async (p) => {
       if (!p.id_document_reference) return { ...p, idDocumentUrl: null };
       const { data: signed } = await db!.storage.from("id-documents").createSignedUrl(p.id_document_reference, 600);
@@ -620,13 +635,13 @@ export default async function LguDashboardPage({
                 <div>
                   <p className="eyebrow">USER MANAGEMENT</p>
                   <h1>All user accounts</h1>
-                  <p className="heading-sub">Edit role and status, or permanently delete any account.</p>
+                  <p className="heading-sub">Edit accounts, or archive them to disable access while preserving their records. Archived accounts can be restored.</p>
                 </div>
                 {supaCfg && <CreateUserAccountForm createAccount={createLguUser} />}
               </div>
-              {!supaCfg ? <NotConfigured /> : <>
-                <UsersPanel profiles={profiles} />
-              </>}
+              {!supaCfg ? <NotConfigured /> : (
+                <UsersPanel profiles={profiles} archivedProfiles={archivedProfiles} />
+              )}
             </>
           )}
 

@@ -8,6 +8,7 @@ import { logAudit } from "@/lib/audit";
 import { getLguSession } from "../actions";
 
 const DASH = "/lgu/dashboard";
+const USER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function requireLgu() {
   const session = await getLguSession();
@@ -15,6 +16,17 @@ async function requireLgu() {
   const db = createAdminClient();
   if (!db) throw new Error("Supabase not configured");
   return db;
+}
+
+async function ensureUserNotArchived(db: Awaited<ReturnType<typeof requireLgu>>, userId: string): Promise<string | null> {
+  if (!USER_ID_PATTERN.test(userId)) return "Invalid user account.";
+  const { data, error } = await db.from("profiles")
+    .select("id")
+    .eq("id", userId)
+    .is("archived_at", null)
+    .maybeSingle();
+  if (error) return error.message;
+  return data ? null : "Account not found or archived.";
 }
 
 // ── STAFF INVITES ────────────────────────────────────────────────────────
@@ -104,8 +116,11 @@ export async function updateUserRole(userId: string, role: string): Promise<{ er
     const db = await requireLgu();
     const validRoles = ["staff", "client", "viewer"];
     if (!validRoles.includes(role)) return { error: "Invalid role." };
-    const { error } = await db.from("profiles").update({ role }).eq("id", userId);
+    if (!USER_ID_PATTERN.test(userId)) return { error: "Invalid user account." };
+    const { data, error } = await db.from("profiles").update({ role })
+      .eq("id", userId).is("archived_at", null).select("id").maybeSingle();
     if (error) return { error: error.message };
+    if (!data) return { error: "Account not found or archived." };
     revalidatePath(DASH);
     return {};
   } catch (e) {
@@ -118,8 +133,11 @@ export async function updateUserStatus(userId: string, status: string): Promise<
     const db = await requireLgu();
     const validStatuses = ["active", "disabled", "pending"];
     if (!validStatuses.includes(status)) return { error: "Invalid status." };
-    const { error } = await db.from("profiles").update({ status }).eq("id", userId);
+    if (!USER_ID_PATTERN.test(userId)) return { error: "Invalid user account." };
+    const { data, error } = await db.from("profiles").update({ status })
+      .eq("id", userId).is("archived_at", null).select("id").maybeSingle();
     if (error) return { error: error.message };
+    if (!data) return { error: "Account not found or archived." };
     revalidatePath(DASH);
     return {};
   } catch (e) {
@@ -133,19 +151,18 @@ export async function updateUserReminderPreferences(
 ): Promise<{ error?: string }> {
   try {
     const db = await requireLgu();
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
-      return { error: "Invalid user account." };
-    }
+    if (!USER_ID_PATTERN.test(userId)) return { error: "Invalid user account." };
     if (!["en", "tl", "hil"].includes(preferences.preferredLanguage)
       || typeof preferences.notifySms !== "boolean") {
       return { error: "Invalid reminder preferences." };
     }
 
-    const { error } = await db.from("profiles").update({
+    const { data, error } = await db.from("profiles").update({
       preferred_language: preferences.preferredLanguage,
       notify_sms: preferences.notifySms,
-    }).eq("id", userId);
+    }).eq("id", userId).is("archived_at", null).select("id").maybeSingle();
     if (error) return { error: error.message };
+    if (!data) return { error: "Account not found or archived." };
     revalidatePath(DASH);
     return {};
   } catch (e) {
@@ -156,6 +173,8 @@ export async function updateUserReminderPreferences(
 export async function resetUserPassword(userId: string): Promise<{ password?: string; error?: string }> {
   try {
     const db = await requireLgu();
+    const archivedError = await ensureUserNotArchived(db, userId);
+    if (archivedError) return { error: archivedError };
     const session = await getLguSession();
     const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#%*-_";
     const bytes = randomBytes(16);
@@ -183,6 +202,8 @@ export async function setUserPassword(userId: string, password: string): Promise
 
   try {
     const db = await requireLgu();
+    const archivedError = await ensureUserNotArchived(db, userId);
+    if (archivedError) return { error: archivedError };
     const session = await getLguSession();
 
     const { error } = await db.auth.admin.updateUserById(userId, { password });
@@ -202,12 +223,76 @@ export async function setUserPassword(userId: string, password: string): Promise
   }
 }
 
-export async function deleteUser(userId: string): Promise<{ error?: string }> {
+export async function archiveUser(userId: string): Promise<{ error?: string }> {
   try {
     const db = await requireLgu();
-    // Delete from auth.users — cascades to profiles via FK
-    const { error } = await db.auth.admin.deleteUser(userId);
+    if (!USER_ID_PATTERN.test(userId)) return { error: "Invalid user account." };
+    const session = await getLguSession();
+    const { data: profile, error: profileError } = await db.from("profiles")
+      .select("status")
+      .eq("id", userId)
+      .is("archived_at", null)
+      .maybeSingle();
+    if (profileError) return { error: profileError.message };
+    if (!profile) return { error: "Account not found or already archived." };
+
+    const { data, error } = await db.from("profiles")
+      .update({
+        archived_at: new Date().toISOString(),
+        archived_status: profile.status,
+        status: "disabled",
+      })
+      .eq("id", userId)
+      .eq("status", profile.status)
+      .is("archived_at", null)
+      .select("id")
+      .maybeSingle();
     if (error) return { error: error.message };
+    if (!data) return { error: "Account changed while archiving. Refresh and try again." };
+    await logAudit(db, {
+      userId: null,
+      action: "UPDATE",
+      tableName: "profiles",
+      notes: `LGU "${session?.username}" archived account ${userId}.`,
+    });
+    revalidatePath(DASH);
+    return {};
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+export async function restoreUser(userId: string): Promise<{ error?: string }> {
+  try {
+    const db = await requireLgu();
+    if (!USER_ID_PATTERN.test(userId)) return { error: "Invalid user account." };
+    const session = await getLguSession();
+    const { data: profile, error: profileError } = await db.from("profiles")
+      .select("archived_at, archived_status")
+      .eq("id", userId)
+      .not("archived_at", "is", null)
+      .maybeSingle();
+    if (profileError) return { error: profileError.message };
+    if (!profile) return { error: "Archived account not found." };
+
+    const { data, error } = await db.from("profiles")
+      .update({
+        archived_at: null,
+        archived_status: null,
+        status: profile.archived_status ?? "disabled",
+      })
+      .eq("id", userId)
+      .eq("archived_at", profile.archived_at)
+      .select("id")
+      .maybeSingle();
+    if (error) return { error: error.message };
+    if (!data) return { error: "Account changed while restoring. Refresh and try again." };
+    await logAudit(db, {
+      userId: null,
+      action: "UPDATE",
+      tableName: "profiles",
+      notes: `LGU "${session?.username}" restored account ${userId}.`,
+    });
     revalidatePath(DASH);
     return {};
   } catch (e) {

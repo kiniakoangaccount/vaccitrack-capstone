@@ -52,6 +52,8 @@ create table if not exists public.profiles (
   id_document_reference text,
   profile_picture_path text,
   status public.account_status not null default 'active',
+  archived_at timestamptz,
+  archived_status public.account_status,
   preferred_language text not null default 'en',
   notify_sms boolean not null default true,
   created_at timestamptz not null default now()
@@ -62,6 +64,8 @@ alter table public.profiles add column if not exists contact_number text;
 alter table public.profiles add column if not exists id_document_reference text;
 alter table public.profiles add column if not exists profile_picture_path text;
 alter table public.profiles add column if not exists status public.account_status not null default 'active';
+alter table public.profiles add column if not exists archived_at timestamptz;
+alter table public.profiles add column if not exists archived_status public.account_status;
 alter table public.profiles add column if not exists preferred_language text not null default 'en';
 alter table public.profiles add column if not exists notify_sms boolean not null default true;
 -- Remove the retired email preference field; its stored values are intentionally discarded.

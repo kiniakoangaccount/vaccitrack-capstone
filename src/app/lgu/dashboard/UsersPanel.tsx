@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Pencil, Trash2, X, Check, Loader2, KeyRound, Copy, Eye, EyeOff } from "lucide-react";
-import { updateUserRole, updateUserStatus, updateUserReminderPreferences, deleteUser, resetUserPassword, setUserPassword } from "./crud-actions";
+import { Pencil, Archive, RotateCcw, X, Check, Loader2, KeyRound, Copy, Eye, EyeOff } from "lucide-react";
+import { updateUserRole, updateUserStatus, updateUserReminderPreferences, archiveUser, restoreUser, resetUserPassword, setUserPassword } from "./crud-actions";
 import AdminConfirmDialog from "./AdminConfirmDialog";
 import { copyTextToClipboard } from "./clipboard";
 
@@ -16,6 +16,8 @@ interface Profile {
   preferred_language: "en" | "tl" | "hil";
   notify_sms: boolean;
   created_at: string;
+  archived_at: string | null;
+  archived_status: string | null;
 }
 
 const ROLES = ["staff", "client", "viewer"] as const;
@@ -32,9 +34,11 @@ const STATUS_COLORS: Record<string, string> = {
   disabled: "admin-badge-gray",
 };
 
-export default function UsersPanel({ profiles }: { profiles: Profile[] }) {
+export default function UsersPanel({ profiles, archivedProfiles }: { profiles: Profile[]; archivedProfiles: Profile[] }) {
   const [editTarget, setEditTarget] = useState<Profile | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<Profile | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<Profile | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<Profile | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
   const [resetTarget, setResetTarget] = useState<Profile | null>(null);
   const [resetPassword, setResetPassword] = useState("");
   const [passwordMode, setPasswordMode] = useState<"set" | "generate">("set");
@@ -50,7 +54,9 @@ export default function UsersPanel({ profiles }: { profiles: Profile[] }) {
   const [editNotifySms, setEditNotifySms] = useState(true);
   const [confirmSaveEdit, setConfirmSaveEdit] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [accountActionError, setAccountActionError] = useState("");
   const [isPending, startTransition] = useTransition();
+  const visibleProfiles = showArchived ? archivedProfiles : profiles;
 
   function openReset(p: Profile) {
     setResetTarget(p);
@@ -151,17 +157,44 @@ export default function UsersPanel({ profiles }: { profiles: Profile[] }) {
     });
   }
 
-  function confirmDelete() {
-    if (!deleteTarget) return;
+  function confirmArchive() {
+    if (!archiveTarget) return;
     startTransition(async () => {
-      const { error } = await deleteUser(deleteTarget.id);
-      if (error) { setErrorMsg(error); return; }
-      setDeleteTarget(null);
+      const { error } = await archiveUser(archiveTarget.id);
+      if (error) { setAccountActionError(error); return; }
+      setArchiveTarget(null);
+    });
+  }
+
+  function confirmRestore() {
+    if (!restoreTarget) return;
+    startTransition(async () => {
+      const { error } = await restoreUser(restoreTarget.id);
+      if (error) { setAccountActionError(error); return; }
+      setRestoreTarget(null);
     });
   }
 
   return (
     <>
+      <div className="admin-row-actions" role="group" aria-label="Filter user accounts">
+        <button
+          type="button"
+          className={showArchived ? "admin-btn-secondary" : "admin-btn-primary"}
+          aria-pressed={!showArchived}
+          onClick={() => setShowArchived(false)}
+        >
+          Current accounts
+        </button>
+        <button
+          type="button"
+          className={showArchived ? "admin-btn-primary" : "admin-btn-secondary"}
+          aria-pressed={showArchived}
+          onClick={() => setShowArchived(true)}
+        >
+          Archived accounts
+        </button>
+      </div>
       <div className="admin-table-wrap">
         <table className="admin-table">
           <thead>
@@ -176,30 +209,59 @@ export default function UsersPanel({ profiles }: { profiles: Profile[] }) {
             </tr>
           </thead>
           <tbody>
-            {profiles.length === 0 && (
-              <tr><td colSpan={7} className="admin-table-empty">No user accounts found.</td></tr>
+            {visibleProfiles.length === 0 && (
+              <tr><td colSpan={7} className="admin-table-empty">{showArchived ? "No archived user accounts found." : "No user accounts found."}</td></tr>
             )}
-            {profiles.map((p) => (
+            {visibleProfiles.map((p) => (
               <tr key={p.id} className="admin-table-row">
                 <td><strong>{p.full_name}</strong></td>
                 <td className="admin-muted">@{p.username ?? "—"}</td>
                 <td><span className={`admin-badge ${ROLE_COLORS[p.role] ?? "admin-badge-gray"}`}>{p.role}</span></td>
-                <td><span className={`admin-badge ${STATUS_COLORS[p.status] ?? "admin-badge-gray"}`}>{p.status}</span></td>
+                <td>
+                  {showArchived ? (
+                    <>
+                      <span className="admin-badge admin-badge-gray">Archived</span>
+                      {p.archived_at && <div className="admin-muted">{new Date(p.archived_at).toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric" })}</div>}
+                    </>
+                  ) : (
+                    <span className={`admin-badge ${STATUS_COLORS[p.status] ?? "admin-badge-gray"}`}>{p.status}</span>
+                  )}
+                </td>
                 <td className="admin-muted">{p.contact_number ?? "—"}</td>
                 <td className="admin-muted admin-nowrap">
                   {new Date(p.created_at).toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric" })}
                 </td>
                 <td>
                   <div className="admin-row-actions">
-                    <button className="admin-action-btn admin-action-edit" onClick={() => openEdit(p)} title="Edit account and reminder preferences">
-                      <Pencil size={13} />
-                    </button>
-                    <button className="admin-action-btn admin-action-edit" onClick={() => openReset(p)} title="Change password">
-                      <KeyRound size={13} />
-                    </button>
-                    <button className="admin-action-btn admin-action-delete" onClick={() => { setDeleteTarget(p); setErrorMsg(""); }} title="Delete account">
-                      <Trash2 size={13} />
-                    </button>
+                    {showArchived ? (
+                      <button
+                        type="button"
+                        className="admin-action-btn admin-action-edit"
+                        onClick={() => { setRestoreTarget(p); setAccountActionError(""); }}
+                        title="Restore account"
+                        aria-label={`Restore ${p.full_name}`}
+                      >
+                        <RotateCcw size={13} />
+                      </button>
+                    ) : (
+                      <>
+                        <button className="admin-action-btn admin-action-edit" onClick={() => openEdit(p)} title="Edit account and reminder preferences">
+                          <Pencil size={13} />
+                        </button>
+                        <button className="admin-action-btn admin-action-edit" onClick={() => openReset(p)} title="Change password">
+                          <KeyRound size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="admin-action-btn admin-action-edit"
+                          onClick={() => { setArchiveTarget(p); setAccountActionError(""); }}
+                          title="Archive account"
+                          aria-label={`Archive ${p.full_name}`}
+                        >
+                          <Archive size={13} />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </td>
               </tr>
@@ -269,30 +331,30 @@ export default function UsersPanel({ profiles }: { profiles: Profile[] }) {
         onCancel={() => setConfirmSaveEdit(false)}
       />
 
-      {/* ── Delete confirm ── */}
-      {deleteTarget && (
-        <div className="admin-modal-backdrop" onClick={(e) => e.target === e.currentTarget && setDeleteTarget(null)}>
-          <div className="admin-modal admin-modal-sm">
-            <div className="admin-modal-head">
-              <h2>Delete account?</h2>
-              <button className="admin-modal-close" onClick={() => setDeleteTarget(null)}><X size={18} /></button>
-            </div>
-            <div className="admin-modal-body">
-              <p className="admin-confirm-text">
-                This will permanently delete <strong>{deleteTarget.full_name}</strong> and all their data. This cannot be undone.
-              </p>
-              {errorMsg && <p className="admin-form-error">{errorMsg}</p>}
-            </div>
-            <div className="admin-modal-foot">
-              <button className="admin-btn-secondary" onClick={() => setDeleteTarget(null)} disabled={isPending}>Cancel</button>
-              <button className="admin-btn-danger" onClick={confirmDelete} disabled={isPending}>
-                {isPending ? <Loader2 size={14} className="admin-spin" /> : <Trash2 size={14} />}
-                Delete permanently
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <AdminConfirmDialog
+        open={archiveTarget !== null}
+        title="Archive account?"
+        message={archiveTarget
+          ? `Archive ${archiveTarget.full_name}? They will no longer be able to sign in, but their records will be retained. You can restore this account later.`
+          : ""}
+        confirmLabel="Archive account"
+        busy={isPending}
+        error={accountActionError}
+        onConfirm={confirmArchive}
+        onCancel={() => setArchiveTarget(null)}
+      />
+      <AdminConfirmDialog
+        open={restoreTarget !== null}
+        title="Restore account?"
+        message={restoreTarget
+          ? `Restore ${restoreTarget.full_name} to its previous account status? If it was active before archiving, the user will be able to sign in again.`
+          : ""}
+        confirmLabel="Restore account"
+        busy={isPending}
+        error={accountActionError}
+        onConfirm={confirmRestore}
+        onCancel={() => setRestoreTarget(null)}
+      />
       {/* ── Change password ── */}
       {resetTarget && (
         <div className="admin-modal-backdrop" onClick={(e) => e.target === e.currentTarget && closeReset()}>
