@@ -7,7 +7,7 @@ export function getNotificationTab(notification: Pick<UserNotification, "title" 
   const text = `${notification.title} ${notification.message} ${notification.type}`.toLowerCase();
   const isStaff = role === "staff";
 
-  if (/appointment|scheduled visit/.test(text)) return isStaff ? "Appointments" : "Registry";
+  if (/appointment|scheduled visit/.test(text)) return "Appointments";
   if (/vaccin|expir|due|reminder/.test(text)) return isStaff ? "Planning" : "Registry";
   if (/feedback/.test(text)) return "Feedback";
   return "Overview";
