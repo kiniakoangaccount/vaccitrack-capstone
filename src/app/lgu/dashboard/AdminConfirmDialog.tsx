@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { Loader2, X } from "lucide-react";
+import { createPortal } from "react-dom";
 
 export interface AdminConfirmDialogProps {
   open: boolean;
@@ -25,8 +27,12 @@ export default function AdminConfirmDialog({
   onConfirm,
   onCancel,
 }: AdminConfirmDialogProps) {
-  if (!open) return null;
-  return (
+  const [portalRoot] = useState<HTMLElement | null>(() =>
+    typeof document === "undefined" ? null : document.body
+  );
+
+  if (!open || !portalRoot) return null;
+  return createPortal(
     <div className="admin-modal-backdrop" onClick={(e) => e.target === e.currentTarget && !busy && onCancel()}>
       <div className="admin-modal admin-modal-sm">
         <div className="admin-modal-head">
@@ -45,6 +51,7 @@ export default function AdminConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    portalRoot,
   );
 }

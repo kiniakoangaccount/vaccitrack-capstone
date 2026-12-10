@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { Pencil, Archive, RotateCcw, X, Check, Loader2, KeyRound, Copy, Eye, EyeOff } from "lucide-react";
 import { updateUserRole, updateUserStatus, updateUserReminderPreferences, archiveUser, restoreUser, resetUserPassword, setUserPassword } from "./crud-actions";
 import AdminConfirmDialog from "./AdminConfirmDialog";
@@ -35,6 +36,9 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 export default function UsersPanel({ profiles, archivedProfiles }: { profiles: Profile[]; archivedProfiles: Profile[] }) {
+  const [portalRoot] = useState<HTMLElement | null>(() =>
+    typeof document === "undefined" ? null : document.body
+  );
   const [editTarget, setEditTarget] = useState<Profile | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<Profile | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<Profile | null>(null);
@@ -271,7 +275,7 @@ export default function UsersPanel({ profiles, archivedProfiles }: { profiles: P
       </div>
 
       {/* ── Edit modal ── */}
-      {editTarget && (
+      {editTarget && portalRoot && createPortal(
         <div className="admin-modal-backdrop" onClick={(e) => e.target === e.currentTarget && closeEdit()}>
           <div className="admin-modal">
             <div className="admin-modal-head">
@@ -318,7 +322,8 @@ export default function UsersPanel({ profiles, archivedProfiles }: { profiles: P
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        portalRoot,
       )}
 
       <AdminConfirmDialog
@@ -356,7 +361,7 @@ export default function UsersPanel({ profiles, archivedProfiles }: { profiles: P
         onCancel={() => setRestoreTarget(null)}
       />
       {/* ── Change password ── */}
-      {resetTarget && (
+      {resetTarget && portalRoot && createPortal(
         <div className="admin-modal-backdrop" onClick={(e) => e.target === e.currentTarget && closeReset()}>
           <div className="admin-modal admin-modal-sm">
             <div className="admin-modal-head">
@@ -421,7 +426,8 @@ export default function UsersPanel({ profiles, archivedProfiles }: { profiles: P
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        portalRoot,
       )}
     </>
   );
