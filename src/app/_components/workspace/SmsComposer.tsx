@@ -25,7 +25,7 @@ const SMS_TEMPLATES = [
   {
     id: "vaccination-reminder",
     label: "Vaccination due reminder",
-    message: "Hello! This is the Barangay Estefania Animal Health Team. Our records show your pet's rabies vaccination is due soon. Please contact your BHW to schedule a visit. Thank you.",
+    message: "Hello! This is the Barangay Estefania Animal Health Team. Our records show your pet's next vaccination is due soon. Please contact your BHW to schedule a visit. Thank you.",
   },
   {
     id: "vaccination-drive",
