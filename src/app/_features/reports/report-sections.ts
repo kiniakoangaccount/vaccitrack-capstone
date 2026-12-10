@@ -34,8 +34,7 @@ export function buildReportSections({
   const strays = animals.filter((animal) => !isRegisteredAnimal(animal));
   const withPins = animals.filter((animal) => animal.latitude != null && animal.longitude != null);
   const riskRows = buildPurokRiskRows(animals, purokNames);
-  const givenInPeriod = animals.filter((animal) => isDateInRange(animal.vaccineDate, range));
-  const dueInPeriod = animals.filter((animal) => isDateInRange(animal.nextDueDate, range));
+  const vaccinated = animals.filter((animal) => animal.status === "Vaccinated").length;
   const scheduleInPeriod = animals.filter((animal) => isDateInRange(animal.vaccineDate, range) || isDateInRange(animal.nextDueDate, range));
 
   const coverageTables = [
@@ -94,13 +93,10 @@ export function buildReportSections({
       description: `Status totals cover all matching animals as of today. Period figures cover ${range.from} to ${range.to}.`,
       metrics: [
         { label: "Total animals", value: status.total },
-        { label: "Vaccinated (includes due soon)", value: status.vaccinated },
-        { label: "Due soon", value: status.dueSoon },
+        { label: "Vaccinated", value: vaccinated },
         { label: "Expired", value: status.expired },
         { label: "Unvaccinated", value: status.unvaccinated },
         { label: "Coverage", value: `${status.coverageRate}%` },
-        { label: "Last vaccinated in period", value: givenInPeriod.length },
-        { label: "Due in period", value: dueInPeriod.length },
       ],
       tables: [
         {
