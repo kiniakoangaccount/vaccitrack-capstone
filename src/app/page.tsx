@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter, usePathname } from "next/navigation";
@@ -855,7 +856,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
   }, [dashboardStats]);
 
   const riskRows = useMemo(() => buildPurokRiskRows(animalRecords, riskPurokNames), [animalRecords, riskPurokNames]);
-  const dashboardRiskRows = useMemo(() => [...riskRows].sort((a, b) => b.unvaccinatedRate - a.unvaccinatedRate || b.unvaccinated - a.unvaccinated).slice(0, 5), [riskRows]);
+  const dashboardRiskRows = useMemo(() => [...riskRows].sort((a, b) => b.atRiskRate - a.atRiskRate || b.atRisk - a.atRisk).slice(0, 5), [riskRows]);
   const filteredRiskRows = useMemo(() => riskLevelFilter === "All" ? riskRows : riskRows.filter((row) => row.risk === riskLevelFilter), [riskRows, riskLevelFilter]);
   const dashboardAppointments = useMemo(() => {
     const today = todayLocalIso();
@@ -1634,7 +1635,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                   <dl className="risk-details"><div><dt>Vaccinated</dt><dd>{row.vaccinated}</dd></div><div><dt>Expired</dt><dd>{row.overdue}</dd></div><div><dt>Unvaccinated (never vaccinated)</dt><dd>{row.unvaccinated}</dd></div><div><dt>Due within 30 days</dt><dd>{row.dueSoon}</dd></div><div><dt>No due date</dt><dd>{row.notScheduled}</dd></div></dl>
                 </>}
               </article>)}</div>
-              {selectedRiskPurok && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setSelectedRiskPurok(null)}>
+              {selectedRiskPurok && typeof document !== "undefined" && createPortal(<div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setSelectedRiskPurok(null)}>
                 <section className="modal risk-purok-modal" role="dialog" aria-modal="true" aria-labelledby="risk-purok-title">
                   <div className="modal-heading"><div><p className="eyebrow">PUROK REPORT</p><h2 id="risk-purok-title">{selectedRiskPurok}</h2><p className="heading-sub">Vaccination coverage and follow-up priorities for this area.</p></div><button type="button" className="icon-button" aria-label="Close purok report" onClick={() => setSelectedRiskPurok(null)}><X size={18} /></button></div>
                   {selectedRiskRow && <div className="risk-summary risk-purok-summary">
@@ -1648,7 +1649,7 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
                     <td><strong>{animal.name}</strong></td><td>{animal.species} · {animal.classification ?? "Pet"}</td><td>{animal.owner}<small>{animal.contact || "No contact recorded"}</small></td><td><span className={`status ${statusStyles[animal.status]}`}><i />{animal.status}</span></td><td>{animal.vaccineType || "Not recorded"}</td><td>Last: {formatVaccineDate(animal.vaccineDate)}<small>Next: {animal.nextDue}</small></td>
                   </tr>)}</tbody></table>{selectedRiskAnimals.length === 0 && <div className="empty-state">No animal records are assigned to this purok.</div>}</div>
                 </section>
-              </div>}
+              </div>, document.body)}
             </div> : <RoleBlocked role={userRole} message="Risk analysis is only available for staff accounts." />)}
             {activeTab === "Map" && (isStaff ? <div className="module-content">
               <div className="module-intro"><div><p className="eyebrow">GEOSPATIAL COVERAGE</p><h2>Barangay coverage map</h2><p>Use purok-level records to plan field visits and vaccination drives.</p></div><span className="module-chip"><MapPin size={14} /> {purokOptions.length} puroks monitored</span></div>
@@ -1748,15 +1749,16 @@ export default function Home({ initialAuthMode = "landing" }: { initialAuthMode?
               </section>
               <section className="panel dashboard-insight-panel">
                 <div className="panel-heading">
-                  <div><h2>Never vaccinated by purok</h2><p>Highest never-vaccinated share, based on animals on record</p></div>
+                  <div><h2>At-risk animals by purok</h2><p>Expired and never-vaccinated animals, as shown in Risk analysis</p></div>
                   <button className="text-button" onClick={() => setActiveTab("Risk")}>View risk <ArrowRight size={15} aria-hidden="true" /></button>
                 </div>
                 {dashboardRiskRows.length === 0
                   ? <p className="module-muted">No purok data available.</p>
                   : <div className="purok-list">{dashboardRiskRows.map((row) => (
                     <div className="coverage-row dashboard-risk-row" key={row.purok}>
-                      <div className="coverage-meta"><span>{row.purok}</span><strong>{row.unvaccinated} / {row.total} <em>{row.unvaccinatedRate}%</em></strong></div>
-                      <div className="progress"><span style={{ width: `${row.unvaccinatedRate}%` }} /></div>
+                      <div className="coverage-meta"><span>{row.purok}</span><strong>{row.atRisk} / {row.total} <em>{row.atRiskRate}%</em></strong></div>
+                      <small className="dashboard-risk-breakdown">Expired: {row.overdue} · Never vaccinated: {row.unvaccinated}</small>
+                      <div className="progress"><span style={{ width: `${row.atRiskRate}%` }} /></div>
                     </div>
                   ))}</div>}
               </section>
