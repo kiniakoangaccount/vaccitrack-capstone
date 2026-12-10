@@ -110,16 +110,18 @@ const DENSITY_COLORS = [
 ] as const;
 type MapView = "Risk heatmap" | "Dogs vs cats" | "Density heatmap" | "Animals";
 const MAP_VIEWS: MapView[] = ["Risk heatmap", "Dogs vs cats", "Density heatmap", "Animals"];
+const VACCINATION_CATEGORIES: MapVaccinationCategory[] = ["Vaccinated", "Expiring soon", "Expired", "Unvaccinated"];
 const SPECIES_MAJORITY: Record<SpeciesMajority, { label: string; color: string; foreground: string }> = {
   dogs: { label: "More dogs", color: "var(--map-species-dogs)", foreground: "#FFFFFF" },
   cats: { label: "More cats", color: "var(--map-species-cats)", foreground: "#FFFFFF" },
   equal: { label: "Equal dogs and cats", color: "var(--map-species-equal)", foreground: "#0F172A" },
   none: { label: "No animals", color: "var(--map-risk-no-data)", foreground: "#FFFFFF" },
 };
-const PANEL_TEXT: Record<Exclude<MapView, "Animals">, { title: string; hint: string }> = {
+const PANEL_TEXT: Record<MapView, { title: string; hint: string }> = {
   "Risk heatmap": { title: "Purok risk heatmap", hint: "Solid color shows risk; the number is the at-risk count. Click a marker for its report." },
   "Dogs vs cats": { title: "Dogs and cats by purok", hint: "Color shows which species is more common; the number is the animal count. Click a marker for its report." },
   "Density heatmap": { title: "Animal density by purok", hint: "Blue shades show animal counts. Click a marker for its report." },
+  Animals: { title: "Animal locations", hint: "Marker colors show vaccination status. Use the filters above or click a marker for animal details." },
 };
 const purokMarkerDetails = new WeakMap<L.Marker, { color: string; count: number }>();
 const clusterMarkerColors = new WeakMap<L.Marker, string>();
@@ -685,11 +687,20 @@ export default function LeafletMap({
         <div className={`leaflet-purok-panel${mapView === "Density heatmap" || mapView === "Dogs vs cats" ? " is-density" : ""}`}>
           <div className="leaflet-purok-panel-heading">
             <div>
-              <strong>{PANEL_TEXT[mapView === "Animals" ? "Risk heatmap" : mapView].title}</strong>
-              <span>{PANEL_TEXT[mapView === "Animals" ? "Risk heatmap" : mapView].hint}</span>
+              <strong>{PANEL_TEXT[mapView].title}</strong>
+              <span>{PANEL_TEXT[mapView].hint}</span>
             </div>
-            <div className="leaflet-map-legend" role="list" aria-label={mapView === "Density heatmap" ? "Animal density count legend" : mapView === "Dogs vs cats" ? "Dog and cat majority legend" : "Purok risk legend"}>
-              {mapView === "Density heatmap" ? (
+            <div className="leaflet-map-legend" role="list" aria-label={
+              mapView === "Animals" ? "Animal vaccination status legend"
+                : mapView === "Density heatmap" ? "Animal density count legend"
+                  : mapView === "Dogs vs cats" ? "Dog and cat majority legend"
+                    : "Purok risk legend"
+            }>
+              {mapView === "Animals" ? (
+                VACCINATION_CATEGORIES.map((category) => (
+                  <span role="listitem" key={category}><i style={{ background: statusColor(category) }} />{category}</span>
+                ))
+              ) : mapView === "Density heatmap" ? (
                 <>
                   <span role="listitem"><i style={{ background: "var(--map-density-no-data)" }} />0 animals</span>
                   {densityRanges.map((range) => (
